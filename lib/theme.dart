@@ -437,19 +437,33 @@ void showSnack(BuildContext context, String message) {
 }
 
 /// Indicaciones del medicamento (antes de comer, con agua, antes de dormir...).
-class InstructionsBox extends StatelessWidget {
-  const InstructionsBox(this.med, {super.key, this.title = 'Antes de administrar'});
+/// Con [compact] se ven las etiquetas y la frase completa aparece al tocar. Si no hay etiquetas,
+/// la frase se muestra siempre para no esconder la única indicación.
+class InstructionsBox extends StatefulWidget {
+  const InstructionsBox(this.med, {super.key, this.title = 'Antes de administrar', this.compact = false});
 
   final Medication med;
   final String title;
+  final bool compact;
+
+  @override
+  State<InstructionsBox> createState() => _InstructionsBoxState();
+}
+
+class _InstructionsBoxState extends State<InstructionsBox> {
+  bool _open = false;
 
   @override
   Widget build(BuildContext context) {
+    final med = widget.med;
     if (!med.hasInstructions) return const SizedBox.shrink();
+    final notes = med.notes.trim();
+    final collapsible = widget.compact && med.conditions.isNotEmpty && notes.isNotEmpty;
     return Padding(
       padding: const EdgeInsets.only(top: 8),
       child: CardBox(
         kind: CardKind.warning,
+        onTap: collapsible ? () => setState(() => _open = !_open) : null,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -458,17 +472,22 @@ class InstructionsBox extends StatelessWidget {
                 const Icon(Icons.info_outline, size: 18, color: AppTheme.alert),
                 const SizedBox(width: 6),
                 Expanded(
-                  child: Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+                  child: Text(widget.title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
                 ),
+                if (collapsible)
+                  Icon(
+                    _open ? Icons.expand_less : Icons.expand_more,
+                    semanticLabel: _open ? 'Ocultar indicación completa' : 'Ver indicación completa',
+                  ),
               ],
             ),
             if (med.conditions.isNotEmpty) ...[
               const SizedBox(height: 6),
               Wrap(spacing: 6, runSpacing: 6, children: [for (final c in med.conditions) Pill(c, kind: PillKind.warn)]),
             ],
-            if (med.notes.trim().isNotEmpty) ...[
+            if (notes.isNotEmpty && (!collapsible || _open)) ...[
               const SizedBox(height: 6),
-              Text(med.notes.trim(), style: const TextStyle(fontSize: 14)),
+              Text(notes, style: const TextStyle(fontSize: 14)),
             ],
           ],
         ),

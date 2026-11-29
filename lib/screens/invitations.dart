@@ -90,8 +90,7 @@ class _InviteScreenState extends State<InviteScreen> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Solo escribe su correo, que será su usuario. Se creará un enlace de un solo uso para que se '
-                    'dé de alta con su propia contraseña. Nadie más la conoce, ni siquiera tú.',
+                    'Su correo será su usuario y creará su propia contraseña.',
                     style: TextStyle(fontSize: 14, color: AppTheme.text),
                   ),
                 ),
@@ -238,9 +237,7 @@ class InvitationReadyScreen extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           Text(
-            'Mándalo solo a esa persona. Al abrirlo en su teléfono, la app le pedirá su nombre y que cree su '
-            'contraseña. Por seguridad, el enlace no se vuelve a mostrar: si se pierde, reenvía la invitación y '
-            'se generará uno nuevo.',
+            'Mándalo solo a esa persona. No se volverá a mostrar.',
             style: TextStyle(fontSize: 13, color: AppTheme.textSoft),
           ),
           const SizedBox(height: 14),

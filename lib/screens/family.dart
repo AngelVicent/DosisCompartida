@@ -17,7 +17,7 @@ import 'invitations.dart' show InvitationReadyScreen, InviteScreen;
 class FamilyScreen extends StatelessWidget {
   const FamilyScreen({super.key});
 
-  Widget _link(BuildContext context, String title, String subtitle, IconData icon, Widget page) {
+  Widget _link(BuildContext context, String title, IconData icon, Widget page, [String? subtitle]) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: CardBox(
@@ -36,7 +36,7 @@ class FamilyScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                  Text(subtitle, style: TextStyle(fontSize: 13, color: AppTheme.textSoft)),
+                  if (subtitle != null) Text(subtitle, style: TextStyle(fontSize: 13, color: AppTheme.textSoft)),
                 ],
               ),
             ),
@@ -61,47 +61,22 @@ class FamilyScreen extends StatelessWidget {
             height: 160,
             alignment: const Alignment(0.4, -0.3),
             title: 'Cuidamos juntos a ${store.data.patient.nickname}',
-            subtitle: '${store.activeCaregivers.length} cuidadores · ${store.activeDoctors.length} médico',
           ),
           const SizedBox(height: 14),
           // El cuidador administrador agrega y da de baja a los demás cuidadores desde aquí.
           if (store.isCaregiverAdmin)
-            _link(
-              context,
-              'Administrar cuidadores',
-              '${store.activeRegularCaregivers.length} cuidadores · agrega, edita o da de baja',
-              Icons.manage_accounts_outlined,
-              const CaregiversScreen(),
-            ),
-          _link(
-            context,
-            'Perfil del paciente',
-            store.data.patient.fullName,
-            Icons.badge_outlined,
-            const PatientProfileScreen(),
-          ),
+            _link(context, 'Administrar cuidadores', Icons.manage_accounts_outlined, const CaregiversScreen()),
+          _link(context, 'Perfil del paciente', Icons.badge_outlined, const PatientProfileScreen()),
           _link(
             context,
             'Recetas del médico',
-            last == null ? 'Sin recetas todavía' : 'Última: ${fmtDayMonthYear(last.createdAt)} · ${last.doctorName}',
             Icons.receipt_long_outlined,
             const PrescriptionsListScreen(),
+            last == null ? 'Sin recetas todavía' : 'Última: ${fmtDayMonthYear(last.createdAt)}',
           ),
           if (!store.isCaregiverAdmin)
-            _link(
-              context,
-              'Equipo de cuidado',
-              '${store.activeCaregivers.length} cuidadores y su médico',
-              Icons.people_outline,
-              const CaregiversScreen(),
-            ),
-          _link(
-            context,
-            'Historial y reporte',
-            'Cumplimiento y registro de dosis',
-            Icons.bar_chart,
-            const HistoryScreen(),
-          ),
+            _link(context, 'Equipo de cuidado', Icons.people_outline, const CaregiversScreen()),
+          _link(context, 'Historial y reporte', Icons.bar_chart, const HistoryScreen()),
         ],
       ),
     );

@@ -121,10 +121,6 @@ class _TodayScreenState extends State<TodayScreen> {
                     '$who · ${fmtDateTime(p.lastChange)}',
                     style: TextStyle(fontSize: 13, color: AppTheme.textSoft),
                   ),
-                  const Text(
-                    'Revisa los cambios en dosis, horarios e indicaciones.',
-                    style: TextStyle(fontSize: 13),
-                  ),
                 ],
               ),
             ),
@@ -205,22 +201,20 @@ class _TodayScreenState extends State<TodayScreen> {
                               ),
                             ),
                             Text(
-                              'Quedan ${med.stock} tabletas (umbral ${med.threshold})',
+                              'Quedan ${med.stock} tabletas',
                               style: TextStyle(
                                 fontSize: 13,
                                 color: AppTheme.textSoft,
                               ),
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              store.openRefillFor(med.id) == null
-                                  ? 'Toca para solicitar la reposición'
-                                  : '${refillStatusLabel(store.openRefillFor(med.id)!.status)} · toca para ver',
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
+                            if (store.openRefillFor(med.id) case final r?)
+                              Text(
+                                refillStatusLabel(r.status),
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
-                            ),
                           ],
                         ),
                       ),
@@ -326,10 +320,6 @@ class _TodayScreenState extends State<TodayScreen> {
                           color: palette.accent,
                         ),
                       ),
-                      Text(
-                        '${day.year} · ${slots.isEmpty ? 'sin dosis' : '${slots.length} dosis'}',
-                        style: TextStyle(fontSize: 12, color: palette.accent),
-                      ),
                     ],
                   ),
                 ),
@@ -401,7 +391,7 @@ class _TodayScreenState extends State<TodayScreen> {
               '${slot.med.unitsPerDose} ${plural(slot.med.unitsPerDose, 'tableta', 'tabletas')} · ${slot.med.strength}',
               style: TextStyle(fontSize: 13, color: AppTheme.textSoft),
             ),
-            InstructionsBox(slot.med),
+            InstructionsBox(slot.med, key: ValueKey(slot.med.id), compact: true),
             const SizedBox(height: 10),
             AppButton(
               'Verificar y registrar',
@@ -723,13 +713,6 @@ class _AdministrationFlowState extends State<AdministrationFlow> {
       'Continuar sin foto',
       kind: BtnKind.secondary,
       onPressed: () => setState(() => _step = 2),
-    ),
-    const SizedBox(height: 8),
-    Center(
-      child: Text(
-        'Buena luz y enfoque mejoran la verificación.',
-        style: TextStyle(fontSize: 13, color: AppTheme.textSoft),
-      ),
     ),
   ];
 

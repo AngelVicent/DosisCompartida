@@ -86,7 +86,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
                 padding: const EdgeInsets.all(14),
                 children: [
                   if (store.data.notes.isEmpty)
-                    const EmptyHint('Todavía no hay notas de voz. Mantén presionado el botón rojo para grabar.'),
+                    const EmptyHint('Todavía no hay notas de voz.'),
                   for (final note in store.data.notes)
                     Padding(padding: const EdgeInsets.only(bottom: 10), child: _noteCard(store, note)),
                 ],

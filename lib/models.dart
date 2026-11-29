@@ -20,6 +20,17 @@ String weekdaysSummary(Set<int> days) {
   return weekdayOrder.where((d) => days.contains(d.$2)).map((d) => d.$1).join(' ');
 }
 
+/// Versión corta para las tarjetas: "L-V" si son 3 o más días seguidos; si no, "L X V".
+String weekdaysShort(Set<int> days) {
+  final letters = [
+    for (final d in weekdayOrder)
+      if (days.contains(d.$2)) d.$1,
+  ];
+  final sorted = days.toList()..sort();
+  final isRange = sorted.length >= 3 && sorted.last - sorted.first == sorted.length - 1;
+  return isRange ? '${letters.first}-${letters.last}' : letters.join(' ');
+}
+
 String plural(int n, String one, String many) => n == 1 ? one : many;
 
 /// Fecha y hora completas, por ejemplo "mié 4 nov 2026 · 18:42".
@@ -278,21 +289,18 @@ class DoseSchedule {
     required this.minutes,
     required this.weekdays,
     this.remindBefore = true,
-    this.notifyAll = true,
   });
 
   String id;
   int minutes;
   Set<int> weekdays; // DateTime.weekday: lunes = 1 ... domingo = 7
   bool remindBefore;
-  bool notifyAll;
 
   Map<String, dynamic> toJson() => {
     'id': id,
     'minutes': minutes,
     'weekdays': weekdays.toList(),
     'remindBefore': remindBefore,
-    'notifyAll': notifyAll,
   };
 
   factory DoseSchedule.fromJson(Map<String, dynamic> j) => DoseSchedule(
@@ -300,7 +308,6 @@ class DoseSchedule {
     minutes: j['minutes'],
     weekdays: Set<int>.from(j['weekdays']),
     remindBefore: j['remindBefore'] ?? true,
-    notifyAll: j['notifyAll'] ?? true,
   );
 }
 
@@ -362,6 +369,18 @@ class Medication {
   String get scheduleText {
     final sorted = [...schedules]..sort((a, b) => a.minutes.compareTo(b.minutes));
     return sorted.map((s) => '${fmtMinutes(s.minutes)} (${weekdaysSummary(s.weekdays)})').join(' · ');
+  }
+
+  /// Horario corto, "07:00 · 09:00 (L-V)": los días solo se indican si no es diario.
+  String get timesText {
+    final days = <int, Set<int>>{};
+    for (final s in schedules) {
+      days.putIfAbsent(s.minutes, () => <int>{}).addAll(s.weekdays);
+    }
+    return [
+      for (final m in days.keys.toList()..sort())
+        days[m]!.length == 7 ? fmtMinutes(m) : '${fmtMinutes(m)} (${weekdaysShort(days[m]!)})',
+    ].join(' · ');
   }
 
   String get instructionsText => [...conditions, if (notes.trim().isNotEmpty) notes.trim()].join('. ');

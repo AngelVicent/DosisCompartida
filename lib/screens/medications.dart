@@ -21,7 +21,7 @@ class MedicationsScreen extends StatelessWidget {
     final pending = store.pendingRefillCount;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Medicinas · Inventario'),
+        title: const Text('Medicinas'),
         actions: [
           IconButton(
             tooltip: 'Reposiciones',
@@ -69,14 +69,11 @@ class MedicationsScreen extends StatelessWidget {
                             'Reposiciones en curso (${open.length})',
                             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                           ),
-                          Text(
-                            pending > 0
-                                ? store.isCaregiverAdmin
-                                      ? '$pending ${plural(pending, 'espera', 'esperan')} que la autorices y la pagues'
-                                      : '$pending ${plural(pending, 'espera', 'esperan')} autorización del cuidador administrador'
-                                : 'Toca para ver su estado',
-                            style: TextStyle(fontSize: 13, color: AppTheme.textSoft),
-                          ),
+                          if (pending > 0)
+                            Text(
+                              '$pending por autorizar',
+                              style: TextStyle(fontSize: 13, color: AppTheme.textSoft),
+                            ),
                         ],
                       ),
                     ),
@@ -101,13 +98,13 @@ class MedicationsScreen extends StatelessWidget {
                   style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                 ),
                 Text(
-                  'Pedidos por correo · ${store.data.pharmacy.email}',
+                  store.data.pharmacy.email,
                   style: TextStyle(fontSize: 13, color: AppTheme.textSoft),
                 ),
                 Text(
                   store.data.pharmacy.hasPayPal
-                      ? 'Pago solo con PayPal · paypal.me/${store.data.pharmacy.paypalHandle}'
-                      : 'Pago solo con PayPal · falta configurar la cuenta de la farmacia',
+                      ? 'paypal.me/${store.data.pharmacy.paypalHandle}'
+                      : 'Falta la cuenta de PayPal',
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
@@ -141,27 +138,20 @@ class _MedicationCard extends StatelessWidget {
               Expanded(
                 child: Text(med.fullName, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
               ),
-              Pill(med.isLow ? 'Bajo' : 'Bien', kind: med.isLow ? PillKind.warn : PillKind.ok),
+              if (med.isLow) const Pill('Bajo', kind: PillKind.warn),
             ],
           ),
           const SizedBox(height: 4),
           Text(
-            '${med.stock} de ${med.capacity} tabletas (umbral ${med.threshold})',
+            '${med.stock} de ${med.capacity} tabletas',
             style: TextStyle(fontSize: 13, color: AppTheme.textSoft),
           ),
           const SizedBox(height: 8),
           AppProgressBar(med.stockProgress, low: med.isLow),
           const SizedBox(height: 8),
-          Text('${med.doseText} · ${med.scheduleText}', style: const TextStyle(fontSize: 14)),
-          if (med.endsAt != null || med.prescribedBy.isNotEmpty)
-            Text(
-              [
-                if (med.endsAt != null) med.durationText,
-                if (med.prescribedBy.isNotEmpty) 'Recetado por ${med.prescribedBy}',
-              ].join(' · '),
-              style: TextStyle(fontSize: 13, color: AppTheme.textSoft),
-            ),
-          InstructionsBox(med, title: 'Indicaciones del médico'),
+          Text('${med.doseText} · ${med.timesText}', style: const TextStyle(fontSize: 14)),
+          if (med.endsAt != null) Text(med.durationText, style: TextStyle(fontSize: 13, color: AppTheme.textSoft)),
+          InstructionsBox(med, key: ValueKey(med.id), title: 'Indicaciones del médico', compact: true),
           if (refill != null) ...[
             const SizedBox(height: 10),
             Row(
@@ -192,30 +182,13 @@ class _MedicationCard extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: AppButton(
-                  'Agregar tabletas',
-                  kind: BtnKind.secondary,
-                  onPressed: () => showDialog<void>(
-                    context: context,
-                    builder: (_) => _AddStockDialog(med: med),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: AppButton(
-                  'Receta e inventario',
-                  kind: BtnKind.secondary,
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => MedicationEditor(isNew: false, draft: med.copy())),
-                  ),
-                ),
-              ),
-            ],
+          AppButton(
+            'Ver detalles',
+            kind: BtnKind.secondary,
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => MedicationEditor(isNew: false, draft: med.copy())),
+            ),
           ),
         ],
       ),
@@ -460,6 +433,21 @@ class _MedicationEditorState extends State<MedicationEditor> {
       capacity: _draft.capacity,
       unitPrice: _draft.unitPrice,
     );
+  }
+
+  /// Suma tabletas y trae la existencia guardada, para que otro cambio en esta pantalla no la pise.
+  Future<void> _addStock() async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _AddStockDialog(med: _draft),
+    );
+    if (!mounted) return;
+    final saved = context.read<AppStore>().medicationById(_draft.id);
+    if (saved == null) return;
+    setState(() {
+      _draft.stock = saved.stock;
+      _draft.capacity = saved.capacity;
+    });
   }
 
   void _addCustomCondition() {
@@ -710,6 +698,8 @@ class _MedicationEditorState extends State<MedicationEditor> {
           value: _draft.stock,
           onChanged: (v) => _changeInventory(() => _draft.stock = v),
         ),
+        AppButton('Agregar tabletas', kind: BtnKind.secondary, onPressed: _addStock),
+        const SizedBox(height: 8),
         StepperRow(
           label: 'Umbral de reposición',
           value: _draft.threshold,
@@ -848,12 +838,6 @@ class _ScheduleEditorState extends State<ScheduleEditor> {
                   title: const Text('Recordar 15 min antes'),
                   value: s.remindBefore,
                   onChanged: (v) => _update(() => s.remindBefore = v),
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Avisar a todos los cuidadores'),
-                  value: s.notifyAll,
-                  onChanged: (v) => _update(() => s.notifyAll = v),
                 ),
               ],
             ),

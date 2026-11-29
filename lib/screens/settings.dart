@@ -78,12 +78,6 @@ class SettingsScreen extends StatelessWidget {
           _section('Accesibilidad', [
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Texto grande'),
-              value: settings.textSizeIndex >= 5,
-              onChanged: (on) => store.mutate((d) => d.settings.textSizeIndex = on ? 5 : 3),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
               title: const Text('Alto contraste'),
               value: settings.highContrast,
               onChanged: (on) => store.mutate((d) => d.settings.highContrast = on),

@@ -72,10 +72,23 @@ void main() {
     expect(find.text('Antes de administrar'), findsOneWidget);
     expect(find.text('Tomar mucha agua'), findsWidgets); // en la tarjeta y en la fila de las 09:00
 
+    // En la semana la frase completa está recogida y aparece al tocar.
+    const nota = 'Tomar con un vaso grande de agua.';
+    expect(find.text(nota), findsNothing);
+    await tester.ensureVisible(find.byIcon(Icons.expand_more));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.expand_more));
+    await tester.pumpAndSettle();
+    expect(find.text(nota), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.expand_less));
+    await tester.pumpAndSettle();
+    expect(find.text(nota), findsNothing);
+
     // Flujo de 3 pasos sin foto.
     await tester.tap(find.text('Verificar y registrar'));
     await tester.pumpAndSettle();
     expect(find.text('Antes de administrar'), findsOneWidget); // también al verificar
+    expect(find.text(nota), findsOneWidget); // al registrar la dosis siempre se ve completa
     await tester.tap(find.text('Continuar sin foto'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sí, coincide'));
@@ -335,14 +348,16 @@ void main() {
     await tester.tap(find.text('Medicinas').last);
     await tester.pumpAndSettle();
     expect(find.byTooltip('Agregar medicamento'), findsNothing);
-    expect(find.textContaining('Recetado por Dra. Laura Méndez'), findsWidgets);
+    expect(find.textContaining('Recetado por'), findsNothing); // la tarjeta va resumida
+    expect(find.text('Agregar tabletas'), findsNothing);
 
     // La receta se ve en modo lectura; solo el inventario es editable.
-    await tester.ensureVisible(find.text('Receta e inventario', skipOffstage: false).first);
+    await tester.ensureVisible(find.text('Ver detalles', skipOffstage: false).first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Receta e inventario').first);
+    await tester.tap(find.text('Ver detalles').first);
     await tester.pumpAndSettle();
     expect(find.text('Receta del médico'), findsOneWidget);
+    expect(find.textContaining('Recetado por Dra. Laura Méndez'), findsOneWidget);
     expect(find.widgetWithText(TextField, 'Nombre'), findsNothing);
     expect(find.textContaining('Solo el médico puede cambiar'), findsOneWidget);
     await tester.tap(find.byIcon(Icons.arrow_back));
@@ -363,19 +378,34 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('la vista del paciente muestra el aviso de próximamente', (tester) async {
+  testWidgets('agregar tabletas desde los detalles no se pierde al cambiar otro dato', (tester) async {
     late AppStore store;
     await tester.runAsync(() async => store = await _freshStore());
-    await tester.binding.setSurfaceSize(const Size(402, 874));
-    await tester.pumpWidget(ChangeNotifierProvider.value(value: store, child: const CuidadoFamiliarApp()));
+    await _login(tester, store);
+    final losartan = store.data.medications.firstWhere((m) => m.name == 'Losartán');
+
+    await tester.tap(find.text('Medicinas').last);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Soy el paciente', skipOffstage: false));
+    await tester.ensureVisible(find.text('Ver detalles', skipOffstage: false).first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Soy el paciente'));
+    await tester.tap(find.text('Ver detalles').first);
     await tester.pumpAndSettle();
-    expect(find.text('Vista del paciente'), findsOneWidget);
-    expect(find.text('Próximamente'), findsOneWidget);
-    expect(find.textContaining('Alexa'), findsWidgets);
+
+    await tester.ensureVisible(find.text('Agregar tabletas', skipOffstage: false));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Agregar tabletas'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Guardar')); // 30 tabletas por defecto
+    await tester.pumpAndSettle();
+    expect(losartan.stock, 35);
+    expect(find.text('Existencia: 35'), findsOneWidget);
+
+    await tester.ensureVisible(find.byTooltip('Más').at(1)); // umbral
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Más').at(1));
+    await tester.pumpAndSettle();
+    expect(losartan.threshold, 11);
+    expect(losartan.stock, 35);
     expect(tester.takeException(), isNull);
   });
 
@@ -840,6 +870,30 @@ void main() {
     final typed = await buildPrescriptionPdf(store.data.prescriptions.first, store.data.patient);
     expect(String.fromCharCodes(typed.take(5)), '%PDF-');
     expect(pdfSafe('\u201Cen ayunas\u201D \u2013 Méndez \u{1F48A}'), '"en ayunas" - Méndez ?');
+  });
+
+  test('el horario corto indica los días solo cuando no es diario', () {
+    expect(weekdaysShort({1, 2, 3, 4, 5}), 'L-V');
+    expect(weekdaysShort({5, 6, 7}), 'V-D');
+    expect(weekdaysShort({1, 3, 5}), 'L X V');
+    expect(weekdaysShort({6, 7}), 'S D');
+    expect(weekdaysShort({2}), 'M');
+
+    final med = Medication(
+      id: 'm',
+      name: 'Losartán',
+      strength: '50 mg',
+      unitsPerDose: 1,
+      stock: 5,
+      threshold: 10,
+      capacity: 30,
+      createdAt: DateTime(2026),
+      schedules: [
+        DoseSchedule(id: 'b', minutes: 540, weekdays: {1, 2, 3, 4, 5}),
+        DoseSchedule(id: 'a', minutes: 420, weekdays: {1, 2, 3, 4, 5, 6, 7}),
+      ],
+    );
+    expect(med.timesText, '07:00 · 09:00 (L-V)');
   });
 
   test('usuario de PayPal.me', () {

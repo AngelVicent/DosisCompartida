@@ -5,7 +5,6 @@ import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'invitations.dart' show AcceptInvitationScreen;
-import 'patient.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -42,25 +41,19 @@ class _LoginScreenState extends State<LoginScreen> {
     });
   }
 
-  Widget _demo(String role, String email, String action) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text('$role: $email · cuidado123', style: const TextStyle(fontSize: 13)),
-      TextButton(
-        style: TextButton.styleFrom(
-          padding: EdgeInsets.zero,
-          alignment: Alignment.centerLeft,
-        ),
-        onPressed: () => setState(() {
-          _email.text = email;
-          _password.text = 'cuidado123';
-        }),
-        child: Text(
-          action,
-          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-        ),
-      ),
-    ],
+  Widget _demo(String email, String action) => TextButton(
+    style: TextButton.styleFrom(
+      padding: EdgeInsets.zero,
+      alignment: Alignment.centerLeft,
+    ),
+    onPressed: () => setState(() {
+      _email.text = email;
+      _password.text = 'cuidado123';
+    }),
+    child: Text(
+      action,
+      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+    ),
   );
 
   @override
@@ -77,7 +70,6 @@ class _LoginScreenState extends State<LoginScreen> {
               radius: 22,
               alignment: Alignment(0.4, -0.3),
               title: 'Dosis compartida',
-              subtitle: 'Médico y cuidadores coordinados en el cuidado de quien más quieres',
             ),
             const SizedBox(height: 20),
             LabeledField(
@@ -123,17 +115,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   ? null
                   : _submit,
             ),
-            const SizedBox(height: 4),
-            TextButton(
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const RecoverScreen()),
-              ),
-              child: const Text(
-                '¿Olvidaste tu contraseña?',
-                style: TextStyle(fontWeight: FontWeight.w600),
-              ),
-            ),
+            const SizedBox(height: 12),
             AppButton(
               'Tengo una invitación',
               kind: BtnKind.secondary,
@@ -143,12 +125,6 @@ class _LoginScreenState extends State<LoginScreen> {
                   builder: (_) => const AcceptInvitationScreen(),
                 ),
               ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Tras 5 intentos fallidos la cuenta se bloquea 15 minutos.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: AppTheme.textSoft),
             ),
             const SizedBox(height: 16),
             CardBox(
@@ -160,115 +136,14 @@ class _LoginScreenState extends State<LoginScreen> {
                     'Cuentas de demostración',
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
                   ),
-                  const SizedBox(height: 6),
-                  _demo(
-                    'Médico',
-                    'medico@correo.com',
-                    'Usar cuenta del médico',
-                  ),
-                  const SizedBox(height: 4),
-                  _demo(
-                    'Cuidador administrador',
-                    'ana@correo.com',
-                    'Usar cuenta del administrador',
-                  ),
-                  const SizedBox(height: 4),
-                  _demo(
-                    'Cuidador',
-                    'luis@correo.com',
-                    'Usar cuenta de cuidador',
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            CardBox(
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const PatientComingSoonScreen(),
-                ),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.elderly, color: AppTheme.primary),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: Text(
-                      'Soy el paciente',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                  const Pill('Próximamente', kind: PillKind.warn),
-                  Icon(Icons.chevron_right, color: AppTheme.textSoft),
+                  _demo('medico@correo.com', 'Usar cuenta del médico'),
+                  _demo('ana@correo.com', 'Usar cuenta del administrador'),
+                  _demo('luis@correo.com', 'Usar cuenta de cuidador'),
                 ],
               ),
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class RecoverScreen extends StatefulWidget {
-  const RecoverScreen({super.key});
-
-  @override
-  State<RecoverScreen> createState() => _RecoverScreenState();
-}
-
-class _RecoverScreenState extends State<RecoverScreen> {
-  final _email = TextEditingController();
-  bool _sent = false;
-
-  @override
-  void dispose() {
-    _email.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Recuperar contraseña')),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          const Text(
-            'Escribe el correo con el que te registraste. Te enviaremos un enlace válido por 30 minutos.',
-          ),
-          const SizedBox(height: 14),
-          LabeledField(
-            'Correo electrónico',
-            TextField(
-              controller: _email,
-              keyboardType: TextInputType.emailAddress,
-              autocorrect: false,
-              onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(hintText: 'correo@ejemplo.com'),
-            ),
-          ),
-          const SizedBox(height: 14),
-          AppButton(
-            'Enviar instrucciones',
-            onPressed: _email.text.contains('@')
-                ? () => setState(() => _sent = true)
-                : null,
-          ),
-          if (_sent) ...[
-            const SizedBox(height: 14),
-            // Misma respuesta exista o no la cuenta.
-            const CardBox(
-              child: Text(
-                'Si el correo está registrado, recibirás instrucciones.',
-              ),
-            ),
-          ],
-        ],
       ),
     );
   }
