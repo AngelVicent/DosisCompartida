@@ -214,9 +214,9 @@ class AppStore extends ChangeNotifier {
   static List<DoseSlot> _slots(List<Medication> meds, DateTime day) {
     final result = <DoseSlot>[];
     for (final med in meds) {
-      for (final s in med.schedules) {
-        if (!s.weekdays.contains(day.weekday)) continue;
-        final date = DateTime(day.year, day.month, day.day, s.minutes ~/ 60, s.minutes % 60);
+      for (final s in [...med.pastSchedules, ...med.schedules]) {
+        final date = s.timeOn(day);
+        if (date == null || !s.covers(date)) continue;
         if (date.isBefore(med.createdAt) || !med.isActiveOn(date)) continue;
         result.add(DoseSlot(med, s, date));
       }
@@ -225,9 +225,11 @@ class AppStore extends ChangeNotifier {
     return result;
   }
 
-  DoseLog? logFor(DoseSlot slot) {
+  DoseLog? logFor(DoseSlot slot) => _logAt(slot.med.id, slot.date);
+
+  DoseLog? _logAt(String medId, DateTime at) {
     for (final l in data.logs) {
-      if (l.medicationId == slot.med.id && l.scheduledAt.difference(slot.date).inSeconds.abs() < 60) {
+      if (l.medicationId == medId && l.scheduledAt.difference(at).inSeconds.abs() < 60) {
         return l;
       }
     }
@@ -303,16 +305,29 @@ class AppStore extends ChangeNotifier {
     var done = 0, total = 0;
     while (!day.isAfter(last)) {
       var dayDone = 0, dayTotal = 0;
+      final matched = <String>{};
       for (final slot in slotsOn(day)) {
+        final l = logFor(slot);
+        if (l != null) matched.add(l.id);
         if (slot.date.isAfter(now)) continue;
         dayTotal++;
-        final l = logFor(slot);
         if (l != null) {
           if (l.status == DoseLogStatus.administered) dayDone++;
           entries.add(HistoryEntry(slot.id, slot.date, slot.med.name, l.status, l.possibleDuplicate, l.caregiverName));
         } else {
           entries.add(HistoryEntry(slot.id, slot.date, slot.med.name, DoseLogStatus.omitted, false, null));
         }
+      }
+      // Un registro nunca desaparece, aunque ningún horario conocido coincida con él (por ejemplo,
+      // los guardados antes de que se conservaran las versiones del horario).
+      for (final l in data.logs) {
+        final at = l.scheduledAt;
+        if (matched.contains(l.id) || at.isAfter(now)) continue;
+        if (at.year != day.year || at.month != day.month || at.day != day.day) continue;
+        dayTotal++;
+        if (l.status == DoseLogStatus.administered) dayDone++;
+        final name = medicationById(l.medicationId)?.name ?? l.medicationName;
+        entries.add(HistoryEntry(l.id, at, name, l.status, l.possibleDuplicate, l.caregiverName));
       }
       if (dayTotal > 0) days.add(DayCompliance(day, dayDone / dayTotal));
       done += dayDone;
@@ -344,7 +359,13 @@ class AppStore extends ChangeNotifier {
     if (denied != null) return denied;
     final i = data.medications.indexWhere((m) => m.id == med.id);
     if (i >= 0) {
-      data.medications[i] = med.copy();
+      final stored = data.medications[i];
+      // La vigencia de los horarios sale siempre de lo guardado, no del borrador de la pantalla.
+      final updated = med.copy()
+        ..schedules = stored.schedules
+        ..pastSchedules = stored.pastSchedules;
+      _changeSchedules(updated, med.schedules, DateTime.now());
+      data.medications[i] = updated;
     } else {
       data.medications.add(med.copy()..prescribedBy = currentCaregiver!.name);
     }
@@ -353,6 +374,9 @@ class AppStore extends ChangeNotifier {
     rescheduleNotifications();
     return null;
   }
+
+  void _changeSchedules(Medication med, List<DoseSchedule> next, DateTime now) =>
+      med.changeSchedules(next, now, isRecorded: (at) => _logAt(med.id, at) != null);
 
   /// Suspende el tratamiento desde este momento. No se borra, para conservar el historial de dosis.
   String? suspendMedication(String id) {
@@ -722,8 +746,8 @@ class AppStore extends ChangeNotifier {
         ..unitsPerDose = draft.unitsPerDose
         ..conditions = [...draft.conditions]
         ..notes = draft.notes.trim()
-        ..schedules = [for (final s in draft.schedules) DoseSchedule.fromJson(s.toJson())]
         ..endsAt = draft.endsAt;
+      _changeSchedules(med, draft.schedules, now);
     }
     final suspendedNow = <String>[];
     for (final m in prescriptionMedications(p).where((m) => removeIds.contains(m.id))) {

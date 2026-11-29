@@ -74,6 +74,24 @@ class Notifications {
 
       for (final med in data.medications) {
         if (!med.isActive) continue; // tratamiento suspendido o terminado
+        // Si el médico cambió un horario pero hoy aún rige el anterior, se avisa una última vez.
+        for (final s in med.pastSchedules) {
+          final now = DateTime.now();
+          final at = s.timeOn(now);
+          if (at == null || !s.covers(at)) continue;
+          for (final offset in s.remindBefore ? [0, 15] : [0]) {
+            final when = at.subtract(Duration(minutes: offset));
+            if (!when.isAfter(now)) continue;
+            await _plugin.zonedSchedule(
+              id: _id('${s.id}-hoy-$offset'),
+              title: offset == 0 ? 'Hora de la medicina' : 'Medicina en 15 minutos',
+              body: '${data.patient.nickname}: ${med.fullName} a las ${fmtMinutes(s.minutes)}',
+              scheduledDate: tz.TZDateTime.from(when, tz.local),
+              notificationDetails: details,
+              androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+            );
+          }
+        }
         for (final s in med.schedules) {
           for (final weekday in s.weekdays) {
             final offsets = s.remindBefore ? [0, 15] : [0];

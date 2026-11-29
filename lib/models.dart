@@ -289,18 +289,31 @@ class DoseSchedule {
     required this.minutes,
     required this.weekdays,
     this.remindBefore = true,
+    this.from,
+    this.until,
   });
 
   String id;
   int minutes;
   Set<int> weekdays; // DateTime.weekday: lunes = 1 ... domingo = 7
   bool remindBefore;
+  DateTime? from; // desde cuándo rige (null = desde que se recetó)
+  DateTime? until; // hasta cuándo rigió (null = vigente)
+
+  /// ¿Esta versión del horario regía en el momento [d]?
+  bool covers(DateTime d) => (from == null || !d.isBefore(from!)) && (until == null || d.isBefore(until!));
+
+  /// Momento en que tocaría la dosis ese día, o null si ese día de la semana no toca.
+  DateTime? timeOn(DateTime day) =>
+      weekdays.contains(day.weekday) ? DateTime(day.year, day.month, day.day, minutes ~/ 60, minutes % 60) : null;
 
   Map<String, dynamic> toJson() => {
     'id': id,
     'minutes': minutes,
     'weekdays': weekdays.toList(),
     'remindBefore': remindBefore,
+    'from': from?.toIso8601String(),
+    'until': until?.toIso8601String(),
   };
 
   factory DoseSchedule.fromJson(Map<String, dynamic> j) => DoseSchedule(
@@ -308,6 +321,8 @@ class DoseSchedule {
     minutes: j['minutes'],
     weekdays: Set<int>.from(j['weekdays']),
     remindBefore: j['remindBefore'] ?? true,
+    from: j['from'] == null ? null : DateTime.parse(j['from']),
+    until: j['until'] == null ? null : DateTime.parse(j['until']),
   );
 }
 
@@ -327,7 +342,9 @@ class Medication {
     this.unitPrice = 0,
     this.endsAt,
     this.prescribedBy = '',
-  }) : conditions = conditions ?? <String>[];
+    List<DoseSchedule>? pastSchedules,
+  }) : conditions = conditions ?? <String>[],
+       pastSchedules = pastSchedules ?? <DoseSchedule>[];
 
   String id;
   String name;
@@ -337,12 +354,78 @@ class Medication {
   int threshold;
   int capacity;
   DateTime createdAt;
-  List<DoseSchedule> schedules;
+  List<DoseSchedule> schedules; // horarios vigentes
+  List<DoseSchedule> pastSchedules; // versiones anteriores: con ellas se arma el historial
   List<String> conditions; // antes de comer, tomar agua, antes de dormir...
   String notes; // otras indicaciones en texto libre
   double unitPrice; // precio por tableta, para calcular la reposición
   DateTime? endsAt; // fin del tratamiento (null = continuo); también se usa al suspenderlo
   String prescribedBy; // médico que lo recetó
+
+  /// Cambia los horarios sin reescribir el pasado: la versión anterior se conserva con su vigencia.
+  ///
+  /// El cambio vale desde [now], salvo en estos casos, en los que hoy se respeta el horario anterior
+  /// y el nuevo empieza mañana:
+  /// - la dosis de hoy ya pasó o ya se registró (así no se pide dos veces), o
+  /// - la hora nueva ya pasó y la anterior aún no (así no se pierde la dosis de hoy).
+  void changeSchedules(List<DoseSchedule> next, DateTime now, {required bool Function(DateTime at) isRecorded}) {
+    final today = DateTime(now.year, now.month, now.day);
+    final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    final previous = {for (final s in schedules) s.id: s};
+    final result = <DoseSchedule>[];
+
+    DateTime? todayDose(DoseSchedule s) {
+      final at = s.timeOn(today);
+      return at != null && s.covers(at) && !at.isBefore(createdAt) ? at : null;
+    }
+
+    void retire(DoseSchedule s, DateTime cut) {
+      s.until = cut;
+      // Solo se guarda si en su vigencia llegó a tocar alguna dosis.
+      final start = s.from ?? createdAt;
+      for (var i = 0; i <= 7; i++) {
+        final at = s.timeOn(DateTime(start.year, start.month, start.day + i));
+        if (at != null && s.covers(at) && !at.isBefore(createdAt)) {
+          pastSchedules.add(s);
+          return;
+        }
+      }
+    }
+
+    for (final draft in next) {
+      final old = previous.remove(draft.id);
+      final updated = DoseSchedule.fromJson(draft.toJson())..until = null;
+      if (old == null) {
+        result.add(updated..from = now);
+        continue;
+      }
+      if (old.minutes == updated.minutes &&
+          old.weekdays.length == updated.weekdays.length &&
+          old.weekdays.containsAll(updated.weekdays)) {
+        result.add(updated..from = old.from);
+        continue;
+      }
+      var cut = now;
+      final oldAt = todayDose(old);
+      if (oldAt != null) {
+        final newAt = updated.timeOn(today);
+        final done = !oldAt.isAfter(now) || isRecorded(oldAt);
+        final wouldBeLost = newAt != null && !newAt.isAfter(now);
+        if (done || wouldBeLost) cut = tomorrow;
+      }
+      // La versión nueva no puede empezar antes que la que reemplaza.
+      final start = old.from != null && old.from!.isAfter(cut) ? old.from! : cut;
+      retire(old, cut);
+      result.add(updated..from = start);
+    }
+
+    // Horarios que se quitaron.
+    for (final old in previous.values) {
+      final oldAt = todayDose(old);
+      retire(old, oldAt != null && isRecorded(oldAt) ? tomorrow : now);
+    }
+    schedules = result;
+  }
 
   bool get hasInstructions => conditions.isNotEmpty || notes.trim().isNotEmpty;
 
@@ -400,6 +483,7 @@ class Medication {
     'capacity': capacity,
     'createdAt': createdAt.toIso8601String(),
     'schedules': schedules.map((s) => s.toJson()).toList(),
+    'pastSchedules': pastSchedules.map((s) => s.toJson()).toList(),
     'conditions': conditions,
     'notes': notes,
     'unitPrice': unitPrice,
@@ -422,6 +506,9 @@ class Medication {
     unitPrice: (j['unitPrice'] ?? 0).toDouble(),
     endsAt: j['endsAt'] == null ? null : DateTime.parse(j['endsAt']),
     prescribedBy: j['prescribedBy'] ?? '',
+    pastSchedules: (j['pastSchedules'] as List? ?? [])
+        .map((s) => DoseSchedule.fromJson(Map<String, dynamic>.from(s)))
+        .toList(),
   );
 }
 
