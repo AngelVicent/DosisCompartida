@@ -35,6 +35,13 @@ class InviteResult {
   final String? error;
 }
 
+class SignupLinkResult {
+  SignupLinkResult(this.link) : error = null;
+  SignupLinkResult.error(this.error) : link = null;
+  final SignupLink? link;
+  final String? error;
+}
+
 class AppStore extends ChangeNotifier {
   AppStore._(this.data, this._dir);
 
@@ -857,7 +864,9 @@ class AppStore extends ChangeNotifier {
     return diff == 0;
   }
 
-  bool canInvite(UserRole role) => assignableRoles(isNew: true).contains(role);
+  /// Solo el cuidador administrador invita por correo. El médico usa enlaces de registro.
+  bool canInvite(UserRole role) =>
+      isCaregiverAdmin && role == UserRole.caregiver;
 
   /// Invitaciones pendientes que la persona en sesión puede reenviar o cancelar.
   List<Invitation> get manageableInvitations =>
@@ -876,8 +885,8 @@ class AppStore extends ChangeNotifier {
     if (!canInvite(role)) {
       return InviteResult.error(
         isDoctor
-            ? 'El médico invita a médicos y cuidadores administradores; los cuidadores los invita el administrador.'
-            : 'No tienes permiso para invitar a este nivel de usuario.',
+            ? 'El médico ya no envía invitaciones: usa un enlace de registro.'
+            : 'Solo el cuidador administrador puede invitar cuidadores.',
       );
     }
     final mail = email.trim().toLowerCase();
@@ -1014,6 +1023,144 @@ class AppStore extends ChangeNotifier {
       'Abre este enlace en tu teléfono para crear tu cuenta con tu propia contraseña:\n'
       '${invitationLink(inv, code)}\n\n'
       'El enlace solo funciona una vez y vence el ${fmtDateTime(inv.expiresAt)}.';
+
+  static const _signupSecret = 'dosis-compartida-registro-v1';
+
+  String _signupSignature({
+    required UserRole role,
+    required DateTime expiresAt,
+    required int maxUses,
+    required String invitedBy,
+    required String nonce,
+  }) => sha256
+      .convert(
+        utf8.encode(
+          'registro|${role.name}|${expiresAt.millisecondsSinceEpoch}|$maxUses|$invitedBy|$nonce|$_signupSecret',
+        ),
+      )
+      .toString();
+
+  SignupLinkResult createSignupLink(UserRole role, {int maxUses = 5}) {
+    final doctorLink = isDoctor && assignableRoles(isNew: true).contains(role);
+    final adminLink = isCaregiverAdmin && role == UserRole.caregiver;
+    if (!doctorLink && !adminLink) {
+      return SignupLinkResult.error(
+        isCaregiverAdmin
+            ? 'El administrador solo puede crear enlaces de registro para cuidadores.'
+            : 'Solo el médico y el cuidador administrador pueden crear enlaces de registro.',
+      );
+    }
+    final uses = isCaregiverAdmin ? 1 : maxUses;
+    if (uses < 1 || uses > 50) {
+      return SignupLinkResult.error(
+        'El número de altas debe estar entre 1 y 50.',
+      );
+    }
+    final random = Random.secure();
+    final nonce = List.generate(
+      8,
+      (_) => _codeAlphabet[random.nextInt(_codeAlphabet.length)],
+    ).join();
+    final expiresAt = DateTime.now().add(inviteValidity);
+    final signature = _signupSignature(
+      role: role,
+      expiresAt: expiresAt,
+      maxUses: uses,
+      invitedBy: currentCaregiver!.name,
+      nonce: nonce,
+    );
+    return SignupLinkResult(
+      SignupLink(
+        role: role,
+        invitedBy: currentCaregiver!.name,
+        expiresAt: expiresAt,
+        maxUses: uses,
+        nonce: nonce,
+        signature: signature,
+      ),
+    );
+  }
+
+  Uri signupUri(SignupLink link) => Uri(
+    scheme: linkScheme,
+    host: 'app',
+    path: '/registro',
+    queryParameters: {
+      'rol': link.role.name,
+      'por': link.invitedBy,
+      'exp': link.expiresAt.millisecondsSinceEpoch.toString(),
+      'usos': link.maxUses.toString(),
+      'nonce': link.nonce,
+      'firma': link.signature,
+    },
+  );
+
+  String signupMessage(SignupLink link) {
+    final uses = link.maxUses == 1
+        ? 'El enlace permite una sola alta'
+        : 'El enlace permite hasta ${link.maxUses} altas';
+    return '${link.invitedBy} te invitó a Dosis Compartida como ${roleLabel(link.role).toLowerCase()}.\n\n'
+        'Abre este enlace en tu teléfono para crear tu cuenta con tu propio correo y contraseña:\n'
+        '${signupUri(link)}\n\n'
+        '$uses y vence el ${fmtDateTime(link.expiresAt)}.';
+  }
+
+  String? checkSignupLink(SignupLink link) {
+    final signature = _signupSignature(
+      role: link.role,
+      expiresAt: link.expiresAt,
+      maxUses: link.maxUses,
+      invitedBy: link.invitedBy,
+      nonce: link.nonce,
+    );
+    if (!_sameHash(signature, link.signature)) {
+      return 'El enlace no es válido o fue modificado.';
+    }
+    if (link.isExpired) return 'Este enlace venció. Pide uno nuevo.';
+    final used = data.signupLinkUses[link.id] ?? 0;
+    if (used >= link.maxUses) {
+      return 'Este enlace ya alcanzó el número de altas permitido.';
+    }
+    return null;
+  }
+
+  String? acceptSignupLink({
+    required SignupLink link,
+    required String email,
+    required String name,
+    required String password,
+    required String confirm,
+    String license = '',
+    String specialty = '',
+  }) {
+    final check = checkSignupLink(link);
+    if (check != null) return check;
+    final mail = email.trim().toLowerCase();
+    if (!isValidEmail(mail)) return 'Escribe un correo válido.';
+    if (emailExists(mail)) return 'Ya existe una cuenta con ese correo.';
+    if (name.trim().isEmpty) return 'Escribe tu nombre completo.';
+    final weak = validatePassword(password);
+    if (weak != null) return weak;
+    if (password != confirm) return 'Las contraseñas no coinciden.';
+    if (link.role == UserRole.doctor && license.trim().isEmpty) {
+      return 'Escribe tu cédula profesional.';
+    }
+    final account = Caregiver(
+      id: newId(),
+      name: name.trim(),
+      email: mail,
+      passwordHash: hashPassword(password, mail),
+      role: link.role,
+      license: link.role == UserRole.doctor ? license.trim() : '',
+      specialty: link.role == UserRole.doctor ? specialty.trim() : '',
+    );
+    data.caregivers.add(account);
+    data.signupLinkUses[link.id] = (data.signupLinkUses[link.id] ?? 0) + 1;
+    data.sessionCaregiverId = account.id;
+    commit();
+    if (data.settings.pushEnabled) Notifications.requestPermission();
+    return null;
+  }
 
   /// El médico nombra administrador a un cuidador que ya existe.
   String? promoteToCaregiverAdmin(String id) {

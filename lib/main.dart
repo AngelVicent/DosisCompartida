@@ -6,7 +6,7 @@ import 'package:provider/provider.dart';
 import 'screens/auth.dart';
 import 'screens/doctor.dart';
 import 'screens/family.dart';
-import 'screens/invitations.dart';
+import 'screens/invitations.dart' show AcceptInvitationScreen, SignupScreen;
 import 'screens/medications.dart';
 import 'screens/settings.dart';
 import 'screens/today.dart';
@@ -62,9 +62,15 @@ class CuidadoFamiliarApp extends StatelessWidget {
       // Enlace de invitación: cuidadofamiliar://app/invitacion?correo=...&codigo=...
       // Flutter entrega la ruta "/invitacion?..." al abrir la app desde el enlace.
       onGenerateRoute: (settings) {
-        final link = parseInvitationLink(
-          'cuidadofamiliar://app${settings.name ?? ''}',
-        );
+        final raw = '${AppStore.linkScheme}://app${settings.name ?? ''}';
+        final signup = parseSignupLink(raw);
+        if (signup != null) {
+          return MaterialPageRoute(
+            settings: settings,
+            builder: (_) => SignupScreen(link: signup),
+          );
+        }
+        final link = parseInvitationLink(raw);
         if (link == null) return null;
         return MaterialPageRoute(
           settings: settings,

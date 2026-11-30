@@ -141,6 +141,53 @@ String normalizeInviteCode(String s) => s.toUpperCase().replaceAll(RegExp(r'[^A-
 /// "ABCD2345" -> "ABCD-2345"
 String formatInviteCode(String code) => code.length == 8 ? '${code.substring(0, 4)}-${code.substring(4)}' : code;
 
+class SignupLink {
+  const SignupLink({
+    required this.role,
+    required this.invitedBy,
+    required this.expiresAt,
+    required this.maxUses,
+    required this.nonce,
+    required this.signature,
+  });
+
+  final UserRole role;
+  final String invitedBy;
+  final DateTime expiresAt;
+  final int maxUses;
+  final String nonce;
+  final String signature;
+
+  String get id => signature;
+  bool get isExpired => !DateTime.now().isBefore(expiresAt);
+}
+
+SignupLink? parseSignupLink(String text) {
+  final uri = Uri.tryParse(text.trim());
+  if (uri == null || uri.scheme != 'cuidadofamiliar' || uri.host != 'app' || uri.path != '/registro') {
+    return null;
+  }
+  final q = uri.queryParameters;
+  final roles = UserRole.values.where((r) => r.name == q['rol']).toList();
+  final exp = int.tryParse(q['exp'] ?? '');
+  final maxUses = int.tryParse(q['usos'] ?? '');
+  final nonce = q['nonce'] ?? '';
+  final signature = (q['firma'] ?? '').toLowerCase();
+  final invitedBy = q['por'] ?? '';
+  if (roles.isEmpty || exp == null || maxUses == null || maxUses < 1 || maxUses > 50) return null;
+  if (!RegExp(r'^[A-Z2-9]{8}$').hasMatch(nonce)) return null;
+  if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(signature)) return null;
+  if (invitedBy.isEmpty || invitedBy.length > 80) return null;
+  return SignupLink(
+    role: roles.first,
+    invitedBy: invitedBy,
+    expiresAt: DateTime.fromMillisecondsSinceEpoch(exp),
+    maxUses: maxUses,
+    nonce: nonce,
+    signature: signature,
+  );
+}
+
 UserRole _roleFromJson(Map<String, dynamic> j) {
   for (final r in UserRole.values) {
     if (j['role'] == r.name) return r;
@@ -867,13 +914,15 @@ class AppData {
     List<Invitation>? invitations,
     AppSettings? settings,
     Map<String, LoginAttempt>? attempts,
+    Map<String, int>? signupLinkUses,
     this.sessionCaregiverId,
   }) : refills = refills ?? [],
        prescriptions = prescriptions ?? [],
        clinicalNotes = clinicalNotes ?? [],
        invitations = invitations ?? [],
        settings = settings ?? AppSettings(),
-       attempts = attempts ?? {};
+       attempts = attempts ?? {},
+       signupLinkUses = signupLinkUses ?? {};
 
   Patient patient;
   List<Caregiver> caregivers; // cuentas: médicos y cuidadores
@@ -887,6 +936,7 @@ class AppData {
   List<Invitation> invitations;
   AppSettings settings;
   Map<String, LoginAttempt> attempts;
+  Map<String, int> signupLinkUses;
   String? sessionCaregiverId;
 
   Map<String, dynamic> toJson() => {
@@ -902,6 +952,7 @@ class AppData {
     'invitations': invitations.map((i) => i.toJson()).toList(),
     'settings': settings.toJson(),
     'attempts': attempts.map((k, v) => MapEntry(k, v.toJson())),
+    'signupLinkUses': signupLinkUses,
     'sessionCaregiverId': sessionCaregiverId,
   };
 
@@ -923,6 +974,9 @@ class AppData {
         .map((e) => Invitation.fromJson(Map<String, dynamic>.from(e)))
         .toList(),
     settings: AppSettings.fromJson(Map<String, dynamic>.from(j['settings'] ?? {})),
+    signupLinkUses: (j['signupLinkUses'] as Map? ?? {}).map(
+      (k, v) => MapEntry(k as String, v is int ? v : int.tryParse('$v') ?? 0),
+    ),
     attempts: (j['attempts'] as Map? ?? {}).map(
       (k, v) => MapEntry(k as String, LoginAttempt.fromJson(Map<String, dynamic>.from(v))),
     ),

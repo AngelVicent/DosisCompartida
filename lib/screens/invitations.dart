@@ -13,7 +13,7 @@ String _roleShort(UserRole r) => switch (r) {
   UserRole.caregiver => 'Cuidador',
 };
 
-// ---------- Invitar (médico o cuidador administrador) ----------
+// ---------- Invitar (solo cuidador administrador) ----------
 
 /// Quien invita solo escribe el correo. La contraseña la crea la persona invitada.
 class InviteScreen extends StatefulWidget {
@@ -253,7 +253,7 @@ class InvitationReadyScreen extends StatelessWidget {
 
 // ---------- Crear la cuenta desde el enlace ----------
 
-/// Se abre al tocar el enlace (con [email] y [code] ya llenos) o desde «Tengo una invitación»,
+/// Se abre al tocar el enlace (con [email] y [code] ya llenos),
 /// donde se puede pegar el enlace si la app de mensajes no lo deja tocar.
 class AcceptInvitationScreen extends StatefulWidget {
   const AcceptInvitationScreen({super.key, this.email, this.code});
@@ -462,6 +462,501 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
               obscureText: true,
               autofillHints: const [AutofillHints.newPassword],
               decoration: const InputDecoration(labelText: 'Repite la contraseña'),
+            ),
+            _errorText(),
+            const SizedBox(height: 16),
+            AppButton('Crear mi cuenta', onPressed: _accept),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class GenericInviteScreen extends StatefulWidget {
+  const GenericInviteScreen({super.key});
+
+  @override
+  State<GenericInviteScreen> createState() => _GenericInviteScreenState();
+}
+
+class _GenericInviteScreenState extends State<GenericInviteScreen> {
+  late UserRole _role;
+  late int _maxUses;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final store = context.read<AppStore>();
+    final roles = store.assignableRoles(isNew: true);
+    _role = roles.contains(UserRole.caregiverAdmin)
+        ? UserRole.caregiverAdmin
+        : UserRole.caregiver;
+    _maxUses = store.isCaregiverAdmin ? 1 : 5;
+  }
+
+  void _create() {
+    final result = context.read<AppStore>().createSignupLink(
+      _role,
+      maxUses: _maxUses,
+    );
+    if (result.error != null) {
+      setState(() => _error = result.error);
+      return;
+    }
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SignupLinkReadyScreen(link: result.link!),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = context.read<AppStore>();
+    final roles = store.assignableRoles(isNew: true);
+    if (roles.isEmpty) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Crear enlace de registro')),
+        body: const EmptyHint(
+          'Solo el médico y el cuidador administrador pueden crear enlaces de registro.',
+        ),
+      );
+    }
+    final singleUse = store.isCaregiverAdmin;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Crear enlace de registro')),
+      body: ListView(
+        padding: const EdgeInsets.all(14),
+        children: [
+          CardBox(
+            kind: CardKind.highlighted,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.link, color: AppTheme.primary),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Cualquier persona con el enlace podrá crear su cuenta con su propio correo y contraseña. '
+                    '${singleUse ? 'Este enlace permite una sola alta en este dispositivo.' : 'El límite de altas solo se cuenta en cada dispositivo.'} '
+                    'No se puede revocar una vez compartido.',
+                    style: TextStyle(fontSize: 14, color: AppTheme.text),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          if (roles.length > 1) ...[
+            SegmentedButton<UserRole>(
+              showSelectedIcon: false,
+              segments: [
+                for (final r in roles)
+                  ButtonSegment(value: r, label: Text(_roleShort(r))),
+              ],
+              selected: {_role},
+              onSelectionChanged: (s) => setState(() => _role = s.first),
+            ),
+            const SizedBox(height: 6),
+          ],
+          Text(
+            roleDescription(_role),
+            style: TextStyle(fontSize: 13, color: AppTheme.textSoft),
+          ),
+          const SizedBox(height: 14),
+          if (singleUse)
+            Text(
+              'Una sola alta. Vigencia: 72 horas.',
+              style: TextStyle(fontSize: 13, color: AppTheme.textSoft),
+            )
+          else ...[
+            StepperRow(
+              label: 'Altas permitidas',
+              value: _maxUses,
+              min: 1,
+              max: 50,
+              step: 1,
+              onChanged: (v) => setState(() => _maxUses = v),
+            ),
+            Text(
+              'Vigencia: 72 horas. Cada dispositivo cuenta sus propias altas con este enlace.',
+              style: TextStyle(fontSize: 13, color: AppTheme.textSoft),
+            ),
+          ],
+          if (_error != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              _error!,
+              style: const TextStyle(
+                color: AppTheme.alert,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
+          AppButton('Crear enlace de registro', onPressed: _create),
+        ],
+      ),
+    );
+  }
+}
+
+class SignupLinkReadyScreen extends StatelessWidget {
+  const SignupLinkReadyScreen({super.key, required this.link});
+  final SignupLink link;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = context.watch<AppStore>();
+    final uri = store.signupUri(link).toString();
+    return Scaffold(
+      appBar: AppBar(title: const Text('Enlace de registro listo')),
+      body: ListView(
+        padding: const EdgeInsets.all(14),
+        children: [
+          PhotoBanner(
+            image: AppImages.care,
+            height: 150,
+            title: 'Enlace listo',
+            subtitle:
+                '${roleLabel(link.role)} · ${link.maxUses == 1 ? 'una sola alta' : 'hasta ${link.maxUses} altas'}',
+          ),
+          const SizedBox(height: 14),
+          CardBox(
+            kind: CardKind.highlighted,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.link, color: AppTheme.primary),
+                    SizedBox(width: 6),
+                    Text(
+                      'Enlace de registro',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                SelectableText(
+                  uri,
+                  style: const TextStyle(fontSize: 14, color: AppTheme.primary),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Vence el ${fmtDateTime(link.expiresAt)}. Quien lo abra elegirá su correo y contraseña.',
+                  style: TextStyle(fontSize: 13, color: AppTheme.textSoft),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          AppButton(
+            'Compartir enlace',
+            onPressed: () => SharePlus.instance.share(
+              ShareParams(
+                text: store.signupMessage(link),
+                subject: 'Registro en Dosis Compartida',
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          AppButton(
+            'Copiar enlace',
+            kind: BtnKind.secondary,
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: uri));
+              if (context.mounted) showSnack(context, 'Enlace copiado.');
+            },
+          ),
+          const SizedBox(height: 14),
+          Text(
+            'Compártelo solo con las personas autorizadas: no se puede revocar y el límite de altas solo se '
+            'cuenta en cada dispositivo.',
+            style: TextStyle(fontSize: 13, color: AppTheme.textSoft),
+          ),
+          const SizedBox(height: 14),
+          AppButton(
+            'Listo',
+            kind: BtnKind.secondary,
+            onPressed: () => Navigator.pop(context),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class SignupScreen extends StatefulWidget {
+  const SignupScreen({super.key, this.link});
+  final SignupLink? link;
+
+  @override
+  State<SignupScreen> createState() => _SignupScreenState();
+}
+
+class _SignupScreenState extends State<SignupScreen> {
+  final _link = TextEditingController();
+  final _email = TextEditingController();
+  final _name = TextEditingController();
+  final _password = TextEditingController();
+  final _confirm = TextEditingController();
+  final _license = TextEditingController();
+  final _specialty = TextEditingController();
+  SignupLink? _linkData;
+  bool _valid = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.link != null) {
+      _linkData = widget.link;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (context.read<AppStore>().currentCaregiver == null) {
+          _check();
+        } else {
+          setState(
+            () => _error =
+                'Hay una sesión abierta. Ciérrala para crear una cuenta nueva.',
+          );
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in [
+      _link,
+      _email,
+      _name,
+      _password,
+      _confirm,
+      _license,
+      _specialty,
+    ]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void _useLink() {
+    final parsed = parseSignupLink(_link.text);
+    if (parsed == null) {
+      setState(
+        () => _error = 'Ese no parece un enlace de registro. Cópialo completo del mensaje.',
+      );
+      return;
+    }
+    setState(() {
+      _linkData = parsed;
+      _valid = false;
+      _error = null;
+    });
+    _check();
+  }
+
+  void _check() {
+    final link = _linkData;
+    if (link == null) return;
+    final error = context.read<AppStore>().checkSignupLink(link);
+    setState(() {
+      _error = error;
+      _valid = error == null;
+    });
+  }
+
+  void _accept() {
+    final link = _linkData;
+    if (link == null || !_valid) return;
+    final error = context.read<AppStore>().acceptSignupLink(
+      link: link,
+      email: _email.text,
+      name: _name.text,
+      password: _password.text,
+      confirm: _confirm.text,
+      license: _license.text,
+      specialty: _specialty.text,
+    );
+    if (error != null) {
+      setState(() => _error = error);
+      return;
+    }
+    Navigator.of(context).popUntil((r) => r.isFirst);
+  }
+
+  Widget _errorText() => _error == null
+      ? const SizedBox.shrink()
+      : Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Text(
+            _error!,
+            style: const TextStyle(
+              color: AppTheme.alert,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        );
+
+  @override
+  Widget build(BuildContext context) {
+    final store = context.watch<AppStore>();
+    final session = store.currentCaregiver;
+    final link = _linkData;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Crear tu cuenta')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        children: [
+          const PhotoBanner(
+            image: AppImages.care,
+            height: 150,
+            title: 'Te damos la bienvenida',
+            subtitle: 'Crea tu cuenta con tu propio correo y contraseña',
+          ),
+          const SizedBox(height: 16),
+          if (session != null) ...[
+            CardBox(
+              kind: CardKind.warning,
+              child: Text(
+                'Hay una sesión abierta (${session.name}). Para crear una cuenta nueva, primero ciérrala.',
+              ),
+            ),
+            const SizedBox(height: 12),
+            AppButton(
+              'Cerrar sesión y continuar',
+              onPressed: () {
+                store.logout();
+                _check();
+              },
+            ),
+            _errorText(),
+          ] else if (link == null) ...[
+            const Text('Pega aquí el enlace de registro que te enviaron.'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _link,
+              autocorrect: false,
+              keyboardType: TextInputType.url,
+              minLines: 1,
+              maxLines: 3,
+              onChanged: (_) => setState(() => _error = null),
+              decoration: const InputDecoration(
+                labelText: 'Enlace de registro',
+                hintText: 'cuidadofamiliar://app/registro?...',
+              ),
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                icon: const Icon(Icons.content_paste),
+                label: const Text('Pegar'),
+                onPressed: () async {
+                  final data = await Clipboard.getData(Clipboard.kTextPlain);
+                  if (data?.text != null) {
+                    setState(() => _link.text = data!.text!);
+                  }
+                },
+              ),
+            ),
+            _errorText(),
+            const SizedBox(height: 12),
+            AppButton(
+              'Continuar',
+              onPressed: _link.text.trim().isEmpty ? null : _useLink,
+            ),
+          ] else if (!_valid) ...[
+            CardBox(
+              kind: CardKind.warning,
+              child: Text(_error ?? 'Este enlace no se puede usar.'),
+            ),
+            const SizedBox(height: 12),
+            AppButton(
+              'Probar otro enlace',
+              kind: BtnKind.secondary,
+              onPressed: () => setState(() {
+                _linkData = null;
+                _valid = false;
+                _error = null;
+              }),
+            ),
+          ] else ...[
+            CardBox(
+              kind: CardKind.success,
+              child: Row(
+                children: [
+                  const Icon(Icons.verified_outlined, color: AppTheme.success),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Enlace válido para ${roleLabel(link.role).toLowerCase()}.',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _email,
+              keyboardType: TextInputType.emailAddress,
+              autocorrect: false,
+              textCapitalization: TextCapitalization.none,
+              autofillHints: const [AutofillHints.username],
+              decoration: const InputDecoration(
+                labelText: 'Correo electrónico',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _name,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Nombre completo'),
+            ),
+            if (link.role == UserRole.doctor) ...[
+              const SizedBox(height: 12),
+              TextField(
+                controller: _license,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Cédula profesional',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _specialty,
+                decoration: const InputDecoration(labelText: 'Especialidad'),
+              ),
+            ],
+            const SizedBox(height: 12),
+            TextField(
+              controller: _password,
+              obscureText: true,
+              autofillHints: const [AutofillHints.newPassword],
+              decoration: const InputDecoration(
+                labelText: 'Crea tu contraseña',
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Al menos 8 caracteres, con letras y números.',
+              style: TextStyle(fontSize: 13, color: AppTheme.textSoft),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _confirm,
+              obscureText: true,
+              autofillHints: const [AutofillHints.newPassword],
+              decoration: const InputDecoration(
+                labelText: 'Repite la contraseña',
+              ),
             ),
             _errorText(),
             const SizedBox(height: 16),

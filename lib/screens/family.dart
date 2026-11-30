@@ -11,7 +11,7 @@ import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'doctor.dart' show AllergiesCard, PatientHeader, PrescriptionsListScreen;
-import 'invitations.dart' show InvitationReadyScreen, InviteScreen;
+import 'invitations.dart' show GenericInviteScreen, InvitationReadyScreen;
 
 /// Pestaña "Familia" de los cuidadores.
 class FamilyScreen extends StatelessWidget {
@@ -341,8 +341,8 @@ class _PatientEditScreenState extends State<PatientEditScreen> {
 }
 
 // ---------- Equipo de cuidado ----------
-// El médico invita a los cuidadores administradores; el cuidador administrador, a los demás cuidadores.
-// Las cuentas se crean por invitación: cada persona crea su propia contraseña.
+// El médico crea enlaces de registro para médicos y administradores; el cuidador administrador
+// crea enlaces de una sola alta para cuidadores. Cada persona escribe sus propios datos.
 
 String _roleShort(UserRole r) => switch (r) {
   UserRole.doctor => 'Médico',
@@ -360,8 +360,11 @@ class CaregiversScreen extends StatelessWidget {
     );
   }
 
-  void _invite(BuildContext context, UserRole role) {
-    Navigator.push(context, MaterialPageRoute(fullscreenDialog: true, builder: (_) => InviteScreen(role: role)));
+  void _signupLink(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(fullscreenDialog: true, builder: (_) => const GenericInviteScreen()),
+    );
   }
 
   Future<void> _promote(BuildContext context, AppStore store, Caregiver c) async {
@@ -519,7 +522,7 @@ class CaregiversScreen extends StatelessWidget {
                   const Text('Falta un cuidador administrador', style: TextStyle(fontWeight: FontWeight.bold)),
                   const SizedBox(height: 4),
                   Text(
-                    'Invítalo por correo o nombra a uno de los cuidadores. Él agregará a los demás y pagará las reposiciones.',
+                    'Crea un enlace de registro o nombra a uno de los cuidadores. Él agregará a los demás y pagará las reposiciones.',
                     style: TextStyle(fontSize: 13, color: AppTheme.textSoft),
                   ),
                 ],
@@ -541,10 +544,8 @@ class CaregiversScreen extends StatelessWidget {
             'Aún no hay cuidador administrador.',
           ),
           ..._group(context, store, 'Cuidadores', store.activeRegularCaregivers, 'Aún no hay cuidadores.'),
-          if (store.isDoctor)
-            AppButton('+ Invitar cuidador administrador', onPressed: () => _invite(context, UserRole.caregiverAdmin))
-          else if (store.isCaregiverAdmin)
-            AppButton('+ Invitar cuidador', onPressed: () => _invite(context, UserRole.caregiver)),
+          if (store.isDoctor || store.isCaregiverAdmin)
+            AppButton('+ Crear enlace de registro', onPressed: () => _signupLink(context)),
         ],
       ),
     );

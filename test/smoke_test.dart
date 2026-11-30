@@ -6,6 +6,8 @@ import 'package:cuidado_familiar/models.dart';
 import 'package:cuidado_familiar/screens/doctor.dart';
 import 'package:cuidado_familiar/screens/voice.dart';
 import 'package:cuidado_familiar/store.dart';
+import 'package:cuidado_familiar/theme.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -208,9 +210,10 @@ void main() {
     await tester.tap(find.text('Cuidadores').last);
     await tester.pumpAndSettle();
     expect(find.text('Médico tratante'), findsOneWidget);
-    await tester.ensureVisible(find.text('+ Invitar cuidador administrador', skipOffstage: false));
+    await tester.ensureVisible(find.text('+ Crear enlace de registro', skipOffstage: false));
     await tester.pumpAndSettle();
-    expect(find.text('+ Invitar cuidador administrador'), findsOneWidget);
+    expect(find.text('+ Crear enlace de registro'), findsOneWidget);
+    expect(find.text('+ Invitar cuidador administrador'), findsNothing); // el médico solo usa el enlace
     expect(find.text('+ Invitar cuidador'), findsNothing); // a los cuidadores los invita el administrador
     expect(tester.takeException(), isNull);
   });
@@ -260,72 +263,118 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('el administrador comparte un enlace y la cuidadora crea su propia contraseña', (tester) async {
-    late AppStore store;
-    await tester.runAsync(() async => store = await _freshStore());
-    await _login(tester, store);
+  testWidgets(
+    'el administrador crea una invitación de un solo uso y la cuidadora pone sus datos',
+    (tester) async {
+      late AppStore store;
+      await tester.runAsync(() async => store = await _freshStore());
+      await _login(tester, store);
 
-    await tester.tap(find.text('Familia').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Administrar cuidadores'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('+ Invitar cuidador'));
-    await tester.pumpAndSettle();
-    expect(find.text('Invitar cuidador'), findsOneWidget);
-    expect(find.byType(SegmentedButton<UserRole>), findsNothing); // solo puede invitar cuidadores
-    expect(find.textContaining('Contraseña'), findsNothing); // quien invita no pone contraseña
-    await tester.enterText(find.byType(TextField), 'marta@gmail.com');
-    await tester.pump();
-    await tester.tap(find.text('Crear enlace de invitación'));
-    await tester.pumpAndSettle();
-    expect(find.text('Invitación lista'), findsOneWidget);
-    expect(find.text('Compartir enlace'), findsOneWidget);
-    expect(find.text('Enviar por correo'), findsNothing); // ya no se envía por correo
-    final link = tester.widget<SelectableText>(find.byType(SelectableText)).data!;
-    expect(link, startsWith('cuidadofamiliar://app/invitacion?'));
-    await tester.tap(find.text('Listo'));
-    await tester.pumpAndSettle();
-    expect(find.text('Invitaciones pendientes'), findsOneWidget);
-    expect(find.text('marta@gmail.com'), findsOneWidget);
-    expect(store.data.caregivers.any((c) => c.email == 'marta@gmail.com'), isFalse); // aún no tiene cuenta
+      await tester.tap(find.text('Familia').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Administrar cuidadores'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('+ Invitar cuidador'),
+        findsNothing,
+      ); // el administrador también usa el enlace
+      await tester.ensureVisible(
+        find.text('+ Crear enlace de registro', skipOffstage: false),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('+ Crear enlace de registro'));
+      await tester.pumpAndSettle();
+      expect(find.text('Crear enlace de registro'), findsNWidgets(2));
+      expect(
+        find.byType(SegmentedButton<UserRole>),
+        findsNothing,
+      ); // solo puede crear cuidadores
+      expect(
+        find.byType(StepperRow),
+        findsNothing,
+      ); // siempre es de una sola alta
+      expect(find.textContaining('una sola alta'), findsOneWidget);
+      await tester.tap(
+        find.widgetWithText(AppButton, 'Crear enlace de registro').last,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Enlace de registro listo'), findsOneWidget);
+      final link = tester
+          .widget<SelectableText>(find.byType(SelectableText))
+          .data!;
+      expect(link, startsWith('cuidadofamiliar://app/registro?'));
+      expect(link, contains('usos=1'));
+      await tester.ensureVisible(find.text('Listo', skipOffstage: false));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Listo'));
+      await tester.pumpAndSettle();
+      expect(
+        store.data.caregivers.any((c) => c.email == 'marta@gmail.com'),
+        isFalse,
+      ); // aún no tiene cuenta
 
-    // Marta toca el enlace: la app se abre en «Crear tu cuenta» con la invitación ya validada.
-    await tester.tap(find.byIcon(Icons.arrow_back));
-    await tester.pumpAndSettle();
-    await _logout(tester);
-    final uri = Uri.parse(link);
-    await tester.binding.handlePushRoute('${uri.path}?${uri.query}');
-    await tester.pumpAndSettle();
-    expect(find.text('Crear tu cuenta'), findsOneWidget);
-    expect(find.textContaining('Invitación válida para marta@gmail.com'), findsOneWidget);
-    await tester.enterText(find.widgetWithText(TextField, 'Nombre completo'), 'Marta Ruiz');
-    await tester.enterText(find.widgetWithText(TextField, 'Crea tu contraseña'), 'marta2026');
-    await tester.enterText(find.widgetWithText(TextField, 'Repite la contraseña'), 'marta2026');
-    await tester.tap(find.text('Crear mi cuenta'));
-    await tester.pumpAndSettle();
-    expect(find.text('Don Pepe · Semana'), findsOneWidget);
-    expect(store.currentCaregiver!.email, 'marta@gmail.com');
-    expect(store.currentCaregiver!.role, UserRole.caregiver);
+      // Marta abre el enlace y escribe su propio correo, nombre y contraseña.
+      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.pumpAndSettle();
+      await _logout(tester);
+      final uri = Uri.parse(link);
+      await tester.binding.handlePushRoute('${uri.path}?${uri.query}');
+      await tester.pumpAndSettle();
+      expect(find.text('Crear tu cuenta'), findsOneWidget);
+      expect(
+        find.textContaining('Enlace válido para cuidador'),
+        findsOneWidget,
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Correo electrónico'),
+        'marta@gmail.com',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Nombre completo'),
+        'Marta Ruiz',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Crea tu contraseña'),
+        'marta2026',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Repite la contraseña'),
+        'marta2026',
+      );
+      await tester.tap(find.text('Crear mi cuenta'));
+      await tester.pumpAndSettle();
+      expect(find.text('Don Pepe · Semana'), findsOneWidget);
+      expect(store.currentCaregiver!.email, 'marta@gmail.com');
+      expect(store.currentCaregiver!.role, UserRole.caregiver);
+      expect(store.data.signupLinkUses[parseSignupLink(link)!.id], 1);
+      expect(
+        store.checkSignupLink(parseSignupLink(link)!),
+        contains('altas permitido'),
+      ); // ya no sirve otra vez
 
-    // Como cuidadora ve al equipo, pero no puede invitar ni autorizar pagos.
-    await tester.tap(find.text('Familia').last);
-    await tester.pumpAndSettle();
-    expect(find.text('Administrar cuidadores'), findsNothing);
-    await tester.tap(find.text('Equipo de cuidado'));
-    await tester.pumpAndSettle();
-    expect(find.text('Marta Ruiz (tú)'), findsOneWidget);
-    expect(find.text('+ Invitar cuidador'), findsNothing);
-    expect(find.text('+ Invitar cuidador administrador'), findsNothing);
-    await tester.tap(find.byIcon(Icons.arrow_back));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Medicinas').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Reposiciones'));
-    await tester.pumpAndSettle();
-    expect(find.text('Espera la autorización del cuidador administrador.'), findsOneWidget);
-    expect(find.text('Autorizar y pagar con PayPal'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
+      // Como cuidadora ve al equipo, pero no puede invitar ni autorizar pagos.
+      await tester.tap(find.text('Familia').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Administrar cuidadores'), findsNothing);
+      await tester.tap(find.text('Equipo de cuidado'));
+      await tester.pumpAndSettle();
+      expect(find.text('Marta Ruiz (tú)'), findsOneWidget);
+      expect(find.text('+ Invitar cuidador'), findsNothing);
+      expect(find.text('+ Crear enlace de registro'), findsNothing);
+      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Medicinas').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Reposiciones'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Espera la autorización del cuidador administrador.'),
+        findsOneWidget,
+      );
+      expect(find.text('Autorizar y pagar con PayPal'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('los cuidadores no recetan: ven la receta, llevan el inventario y pagan la reposición', (tester) async {
     late AppStore store;
@@ -643,52 +692,64 @@ void main() {
     expect(store.updatePrescription(updated.id, diagnosis: 'Otro'), contains('vigente'));
   });
 
-  test('invitaciones: el médico invita administradores y el administrador invita cuidadores', () async {
+  test('invitaciones: solo el administrador invita cuidadores; el médico usa el enlace de registro', () async {
     final store = await _freshStore();
     final doctor = store.data.caregivers.firstWhere((c) => c.isDoctor);
-    final luis = store.data.caregivers.firstWhere((c) => c.email == 'luis@correo.com');
-    final sofia = store.data.caregivers.firstWhere((c) => c.email == 'sofia@correo.com');
+    final luis = store.data.caregivers.firstWhere(
+      (c) => c.email == 'luis@correo.com',
+    );
+    final sofia = store.data.caregivers.firstWhere(
+      (c) => c.email == 'sofia@correo.com',
+    );
 
     // Sin sesión nadie invita.
-    expect(store.createInvitation('x@gmail.com', UserRole.caregiver).error, isNotNull);
+    expect(
+      store.createInvitation('x@gmail.com', UserRole.caregiver).error,
+      isNotNull,
+    );
 
-    // Médico: invita administradores (no cuidadores) y solo escribe el correo.
+    // El médico ya no invita por correo: solo crea enlaces de registro.
     store.login('medico@correo.com', 'cuidado123');
-    expect(store.createInvitation('cuidador2@correo.com', UserRole.caregiver).error, isNotNull);
-    expect(store.createInvitation('no-es-correo', UserRole.caregiverAdmin).error, isNotNull);
-    expect(store.createInvitation('ana@correo.com', UserRole.caregiverAdmin).error, contains('Ya existe'));
-    final invAdmin = store.createInvitation('Rosa.Diaz@Gmail.com', UserRole.caregiverAdmin);
-    expect(invAdmin.error, isNull);
-    expect(invAdmin.code, hasLength(8));
-    expect(invAdmin.invitation!.email, 'rosa.diaz@gmail.com');
-    expect(jsonEncode(store.data.toJson()), isNot(contains(invAdmin.code!))); // el código no se guarda
+    expect(
+      store.createInvitation('cuidador2@correo.com', UserRole.caregiver).error,
+      isNotNull,
+    );
+    expect(
+      store
+          .createInvitation('admin2@correo.com', UserRole.caregiverAdmin)
+          .error,
+      isNotNull,
+    );
+    expect(
+      store.createSignupLink(UserRole.caregiverAdmin, maxUses: 1).error,
+      isNull,
+    );
     expect(store.canManageAccount(luis), isFalse);
     expect(store.promoteToCaregiverAdmin(luis.id), isNull);
     store.logout();
 
-    // La persona invitada crea su cuenta con su propia contraseña.
-    String? accept(String code, String password, [String? confirm]) => store.acceptInvitation(
-      email: ' ROSA.DIAZ@gmail.com',
-      code: code,
-      name: 'Rosa Díaz',
-      password: password,
-      confirm: confirm ?? password,
-    );
-    expect(accept('AAAA-AAAA', 'rosa2026'), contains('incorrectos'));
-    expect(accept(invAdmin.code!, 'corta1'), contains('8 caracteres'));
-    expect(accept(invAdmin.code!, 'solamenteletras'), contains('letras y números'));
-    expect(accept(invAdmin.code!, 'rosa2026', 'rosa2027'), contains('no coinciden'));
-    expect(accept(formatInviteCode(invAdmin.code!).toLowerCase(), 'rosa2026'), isNull);
-    expect(store.isCaregiverAdmin, isTrue);
-    expect(store.currentCaregiver!.email, 'rosa.diaz@gmail.com');
-    store.logout();
-    expect(store.checkInvitation('rosa.diaz@gmail.com', invAdmin.code!).error, isNotNull); // un solo uso
-    expect(store.login('rosa.diaz@gmail.com', 'rosa2026').result, LoginResult.ok);
-
     // Administrador: invita cuidadores, no administradores ni médicos.
-    expect(store.createInvitation('medico2@correo.com', UserRole.doctor).error, isNotNull);
-    expect(store.createInvitation('admin3@correo.com', UserRole.caregiverAdmin).error, isNotNull);
-    final invCare = store.createInvitation('pedro@gmail.com', UserRole.caregiver, shiftStart: 600, shiftEnd: 900);
+    store.login('ana@correo.com', 'cuidado123');
+    expect(
+      store.createInvitation('medico2@correo.com', UserRole.doctor).error,
+      isNotNull,
+    );
+    expect(
+      store
+          .createInvitation('admin3@correo.com', UserRole.caregiverAdmin)
+          .error,
+      isNotNull,
+    );
+    expect(
+      store.createInvitation('ana@correo.com', UserRole.caregiver).error,
+      contains('Ya existe'),
+    );
+    final invCare = store.createInvitation(
+      'pedro@gmail.com',
+      UserRole.caregiver,
+      shiftStart: 600,
+      shiftEnd: 900,
+    );
     expect(invCare.error, isNull);
     final resent = store.resendInvitation(invCare.invitation!.id);
     expect(resent.code, isNot(invCare.code)); // código nuevo
@@ -709,24 +770,46 @@ void main() {
     expect(sofiaNow.passwordHash, sofiaHash);
     expect(sofiaNow.email, 'sofia@correo.com');
     expect(sofiaNow.shiftStart, 600);
-    expect(store.upsertCaregiver(sofia.copy()..role = UserRole.caregiverAdmin), isNotNull); // no puede ascender
-    expect(store.upsertCaregiver(doctor.copy()..name = 'Otro nombre'), isNotNull);
     expect(
-      store.upsertCaregiver(Caregiver(id: newId(), name: 'Nueva', email: 'n@correo.com', passwordHash: 'x')),
+      store.upsertCaregiver(sofia.copy()..role = UserRole.caregiverAdmin),
+      isNotNull,
+    ); // no puede ascender
+    expect(
+      store.upsertCaregiver(doctor.copy()..name = 'Otro nombre'),
+      isNotNull,
+    );
+    expect(
+      store.upsertCaregiver(
+        Caregiver(
+          id: newId(),
+          name: 'Nueva',
+          email: 'n@correo.com',
+          passwordHash: 'x',
+        ),
+      ),
       contains('invitación'),
     );
-    expect(store.deactivateCaregiver(luis.id), isNotNull); // ya es administrador: lo gestiona el médico
+    expect(
+      store.deactivateCaregiver(luis.id),
+      isNotNull,
+    ); // ya es administrador: lo gestiona el médico
     store.logout();
 
     // El código anterior al reenvío no sirve y 5 intentos fallidos bloquean la invitación.
-    expect(store.checkInvitation('pedro@gmail.com', invCare.code!).error, isNotNull);
+    expect(
+      store.checkInvitation('pedro@gmail.com', invCare.code!).error,
+      isNotNull,
+    );
     for (var i = 0; i < 4; i++) {
       store.checkInvitation('pedro@gmail.com', 'ZZZZZZZZ');
     }
-    expect(store.checkInvitation('pedro@gmail.com', resent.code!).error, contains('Demasiados intentos'));
+    expect(
+      store.checkInvitation('pedro@gmail.com', resent.code!).error,
+      contains('Demasiados intentos'),
+    );
 
     // Reenviarla la desbloquea; la cuenta toma el turno que puso el administrador.
-    store.login('rosa.diaz@gmail.com', 'rosa2026');
+    store.login('ana@correo.com', 'cuidado123');
     final third = store.resendInvitation(invCare.invitation!.id);
     store.logout();
     expect(
@@ -741,7 +824,10 @@ void main() {
     );
     expect(store.currentCaregiver!.role, UserRole.caregiver);
     expect(store.currentCaregiver!.shiftStart, 600);
-    expect(store.createInvitation('otra@gmail.com', UserRole.caregiver).error, isNotNull); // un cuidador no invita
+    expect(
+      store.createInvitation('otra@gmail.com', UserRole.caregiver).error,
+      isNotNull,
+    ); // un cuidador no invita
   });
 
   test('una invitación vencida o cancelada ya no sirve', () async {
@@ -850,4 +936,278 @@ void main() {
     expect(parsePayPalHandle(''), '');
     expect(parsePayPalHandle('no es valido!'), isNull);
   });
+
+  test('enlace genérico: solo el médico lo crea, la firma protege el rol y el límite se respeta', () async {
+    final store = await _freshStore();
+    expect(
+      store.createSignupLink(UserRole.caregiverAdmin).error,
+      contains('Solo el médico'),
+    );
+
+    store.login('medico@correo.com', 'cuidado123');
+    expect(store.createSignupLink(UserRole.caregiver).error, isNotNull);
+    expect(
+      store.createSignupLink(UserRole.doctor, maxUses: 0).error,
+      contains('entre 1 y 50'),
+    );
+    final result = store.createSignupLink(UserRole.caregiverAdmin, maxUses: 2);
+    expect(result.error, isNull);
+    final link = result.link!;
+    final uri = store.signupUri(link).toString();
+    expect(uri, startsWith('cuidadofamiliar://app/registro?'));
+    expect(store.signupMessage(link), contains(uri));
+    expect(jsonEncode(store.data.toJson()), isNot(contains(link.nonce)));
+
+    final parsed = parseSignupLink('  $uri  ');
+    expect(parsed?.role, UserRole.caregiverAdmin);
+    expect(parsed?.maxUses, 2);
+    expect(parsed?.signature, link.signature);
+    expect(parseSignupLink(uri.replaceFirst('firma=', 'firma=0')), isNull);
+    expect(parseSignupLink(uri.replaceFirst('registro', 'invitacion')), isNull);
+    expect(parseInvitationLink(uri), isNull);
+    expect(
+      store.checkSignupLink(
+        SignupLink(
+          role: UserRole.doctor,
+          invitedBy: link.invitedBy,
+          expiresAt: link.expiresAt,
+          maxUses: link.maxUses,
+          nonce: link.nonce,
+          signature: link.signature,
+        ),
+      ),
+      contains('modificado'),
+    );
+
+    store.logout();
+    expect(store.checkSignupLink(link), isNull);
+    String? accept(
+      String email,
+      String name,
+      String password, [
+      String? confirm,
+    ]) => store.acceptSignupLink(
+      link: link,
+      email: email,
+      name: name,
+      password: password,
+      confirm: confirm ?? password,
+    );
+    expect(
+      accept('sin-arroba', 'Nueva Admin', 'admin2026'),
+      contains('correo válido'),
+    );
+    expect(
+      accept('nueva@gmail.com', '', 'admin2026'),
+      contains('nombre completo'),
+    );
+    expect(
+      accept('nueva@gmail.com', 'Nueva Admin', 'corta1'),
+      contains('8 caracteres'),
+    );
+    expect(
+      accept('nueva@gmail.com', 'Nueva Admin', 'admin2026', 'otra2026'),
+      contains('no coinciden'),
+    );
+    expect(accept(' NUEVA@GMAIL.COM ', 'Nueva Admin', 'admin2026'), isNull);
+    expect(store.currentCaregiver!.role, UserRole.caregiverAdmin);
+    expect(store.currentCaregiver!.email, 'nueva@gmail.com');
+    expect(store.data.signupLinkUses[link.id], 1);
+    store.logout();
+
+    expect(accept('otra@gmail.com', 'Otra Admin', 'otra2026'), isNull);
+    expect(store.data.signupLinkUses[link.id], 2);
+    store.logout();
+    expect(store.checkSignupLink(link), contains('altas permitido'));
+    expect(
+      accept('tercera@gmail.com', 'Tercera Admin', 'tercera2026'),
+      contains('altas permitido'),
+    );
+    expect(
+      store.data.caregivers.where((c) => c.email.endsWith('@gmail.com')).length,
+      2,
+    );
+
+    final copy = AppData.fromJson(jsonDecode(jsonEncode(store.data.toJson())));
+    expect(copy.signupLinkUses[link.id], 2);
+  });
+
+  test('enlace genérico: el administrador crea una invitación de un solo uso para cuidadores', () async {
+    final store = await _freshStore();
+    store.login('ana@correo.com', 'cuidado123');
+    expect(store.createSignupLink(UserRole.caregiverAdmin).error, isNotNull);
+    expect(store.createSignupLink(UserRole.doctor).error, isNotNull);
+    final result = store.createSignupLink(UserRole.caregiver, maxUses: 5);
+    expect(result.error, isNull);
+    final link = result.link!;
+    expect(link.role, UserRole.caregiver);
+    expect(
+      link.maxUses,
+      1,
+    ); // el administrador solo crea enlaces de una sola alta
+    final uri = store.signupUri(link).toString();
+    expect(uri, contains('usos=1'));
+    expect(parseSignupLink(uri)?.role, UserRole.caregiver);
+    store.logout();
+
+    expect(
+      store.acceptSignupLink(
+        link: link,
+        email: 'cuidador@gmail.com',
+        name: 'Cuidador Nuevo',
+        password: 'cuidador2026',
+        confirm: 'cuidador2026',
+      ),
+      isNull,
+    );
+    expect(store.currentCaregiver!.role, UserRole.caregiver);
+    expect(store.data.signupLinkUses[link.id], 1);
+    store.logout();
+    expect(
+      store.acceptSignupLink(
+        link: link,
+        email: 'otro@gmail.com',
+        name: 'Otro Cuidador',
+        password: 'otro2026',
+        confirm: 'otro2026',
+      ),
+      contains('altas permitido'),
+    );
+
+    store.login('sofia@correo.com', 'cuidado123');
+    expect(store.createSignupLink(UserRole.caregiver).error, isNotNull);
+  });
+
+  test('enlace genérico: vence y exige cédula si crea un médico', () async {
+    final store = await _freshStore();
+    store.login('medico@correo.com', 'cuidado123');
+    final link = store.createSignupLink(UserRole.doctor, maxUses: 1).link!;
+    store.logout();
+
+    String signature(SignupLink l) => sha256
+        .convert(
+          utf8.encode(
+            'registro|${l.role.name}|${l.expiresAt.millisecondsSinceEpoch}|${l.maxUses}|${l.invitedBy}|${l.nonce}|'
+            'dosis-compartida-registro-v1',
+          ),
+        )
+        .toString();
+    final expired = SignupLink(
+      role: link.role,
+      invitedBy: link.invitedBy,
+      expiresAt: DateTime.now().subtract(const Duration(minutes: 1)),
+      maxUses: link.maxUses,
+      nonce: link.nonce,
+      signature: '',
+    );
+    final expiredSigned = SignupLink(
+      role: expired.role,
+      invitedBy: expired.invitedBy,
+      expiresAt: expired.expiresAt,
+      maxUses: expired.maxUses,
+      nonce: expired.nonce,
+      signature: signature(expired),
+    );
+    expect(store.checkSignupLink(expiredSigned), contains('venció'));
+
+    expect(
+      store.acceptSignupLink(
+        link: link,
+        email: 'doctor2@gmail.com',
+        name: 'Dr. Nuevo',
+        password: 'doctor2026',
+        confirm: 'doctor2026',
+      ),
+      contains('cédula'),
+    );
+    expect(
+      store.acceptSignupLink(
+        link: link,
+        email: 'doctor2@gmail.com',
+        name: 'Dr. Nuevo',
+        password: 'doctor2026',
+        confirm: 'doctor2026',
+        license: '98765432',
+        specialty: 'Geriatría',
+      ),
+      isNull,
+    );
+    expect(store.currentCaregiver!.role, UserRole.doctor);
+    expect(store.currentCaregiver!.license, '98765432');
+    expect(store.currentCaregiver!.specialty, 'Geriatría');
+  });
+
+  testWidgets(
+    'el médico crea un enlace de registro y la persona se da de alta desde él',
+    (tester) async {
+      late AppStore store;
+      await tester.runAsync(() async => store = await _freshStore());
+      await _login(tester, store, account: 'Usar cuenta del médico');
+
+      await tester.tap(find.text('Cuidadores').last);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.text('+ Crear enlace de registro', skipOffstage: false),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('+ Crear enlace de registro'));
+      await tester.pumpAndSettle();
+      expect(find.text('Crear enlace de registro'), findsNWidgets(2));
+      expect(find.byType(SegmentedButton<UserRole>), findsOneWidget);
+      expect(
+        find.widgetWithText(StepperRow, 'Altas permitidas: 5'),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.widgetWithText(AppButton, 'Crear enlace de registro').last,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Enlace de registro listo'), findsOneWidget);
+      final link = tester
+          .widget<SelectableText>(find.byType(SelectableText))
+          .data!;
+      expect(link, startsWith('cuidadofamiliar://app/registro?'));
+      await tester.ensureVisible(find.text('Listo', skipOffstage: false));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Listo'));
+      await tester.pumpAndSettle();
+      expect(
+        store.data.caregivers.any((c) => c.email == 'nueva@gmail.com'),
+        isFalse,
+      );
+
+      await _logout(tester);
+      final uri = Uri.parse(link);
+      await tester.binding.handlePushRoute('${uri.path}?${uri.query}');
+      await tester.pumpAndSettle();
+      expect(find.text('Crear tu cuenta'), findsOneWidget);
+      expect(
+        find.textContaining('Enlace válido para cuidador administrador'),
+        findsOneWidget,
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Correo electrónico'),
+        'nueva@gmail.com',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Nombre completo'),
+        'Nueva Admin',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Crea tu contraseña'),
+        'nueva2026',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Repite la contraseña'),
+        'nueva2026',
+      );
+      await tester.tap(find.text('Crear mi cuenta'));
+      await tester.pumpAndSettle();
+      expect(find.text('Don Pepe · Semana'), findsOneWidget);
+      expect(store.currentCaregiver!.email, 'nueva@gmail.com');
+      expect(store.currentCaregiver!.role, UserRole.caregiverAdmin);
+      expect(store.data.signupLinkUses[parseSignupLink(link)!.id], 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

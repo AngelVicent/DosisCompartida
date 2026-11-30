@@ -4,7 +4,7 @@ import 'package:provider/provider.dart';
 import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
-import 'invitations.dart' show AcceptInvitationScreen;
+import 'invitations.dart' show SignupScreen;
 import 'patient.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -135,13 +135,11 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             ),
             AppButton(
-              'Tengo una invitación',
+              'Tengo un enlace de registro',
               kind: BtnKind.secondary,
               onPressed: () => Navigator.push(
                 context,
-                MaterialPageRoute(
-                  builder: (_) => const AcceptInvitationScreen(),
-                ),
+                MaterialPageRoute(builder: (_) => const SignupScreen()),
               ),
             ),
             const SizedBox(height: 8),
