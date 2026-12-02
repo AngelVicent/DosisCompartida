@@ -146,7 +146,7 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              'Tras 5 intentos fallidos la cuenta se bloquea 15 minutos.',
+              'Tras más de 3 intentos fallidos la cuenta se bloquea 15 minutos y se avisa a su dueño.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13, color: AppTheme.textSoft),
             ),

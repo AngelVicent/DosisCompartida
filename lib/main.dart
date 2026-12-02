@@ -53,11 +53,13 @@ class CuidadoFamiliarApp extends StatelessWidget {
         child: child!,
       ),
       // Cada rol tiene su propia vista: el médico administra y los cuidadores registran.
-      home: store.currentCaregiver == null
-          ? const LoginScreen()
-          : store.isDoctor
-          ? const DoctorTabs()
-          : const MainTabs(),
+      home: SecurityAlertGate(
+        child: store.currentCaregiver == null
+            ? const LoginScreen()
+            : store.isDoctor
+            ? const DoctorTabs()
+            : const MainTabs(),
+      ),
 
       // Enlace de invitación: cuidadofamiliar://app/invitacion?correo=...&codigo=...
       // Flutter entrega la ruta "/invitacion?..." al abrir la app desde el enlace.

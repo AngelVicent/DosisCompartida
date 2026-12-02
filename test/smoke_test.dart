@@ -299,8 +299,8 @@ void main() {
     expect(find.text('Crear tu cuenta'), findsOneWidget);
     expect(find.textContaining('Invitación válida para marta@gmail.com'), findsOneWidget);
     await tester.enterText(find.widgetWithText(TextField, 'Nombre completo'), 'Marta Ruiz');
-    await tester.enterText(find.widgetWithText(TextField, 'Crea tu contraseña'), 'marta2026');
-    await tester.enterText(find.widgetWithText(TextField, 'Repite la contraseña'), 'marta2026');
+    await tester.enterText(find.widgetWithText(TextField, 'Crea tu contraseña'), 'Zorro#2026');
+    await tester.enterText(find.widgetWithText(TextField, 'Repite la contraseña'), 'Zorro#2026');
     await tester.tap(find.text('Crear mi cuenta'));
     await tester.pumpAndSettle();
     expect(find.text('Don Pepe · Semana'), findsOneWidget);
@@ -674,16 +674,17 @@ void main() {
       password: password,
       confirm: confirm ?? password,
     );
-    expect(accept('AAAA-AAAA', 'rosa2026'), contains('incorrectos'));
-    expect(accept(invAdmin.code!, 'corta1'), contains('8 caracteres'));
-    expect(accept(invAdmin.code!, 'solamenteletras'), contains('letras y números'));
-    expect(accept(invAdmin.code!, 'rosa2026', 'rosa2027'), contains('no coinciden'));
-    expect(accept(formatInviteCode(invAdmin.code!).toLowerCase(), 'rosa2026'), isNull);
+    expect(accept('AAAA-AAAA', 'Nube#2026!'), contains('incorrectos'));
+    expect(accept(invAdmin.code!, 'Co#1'), contains('8 caracteres'));
+    expect(accept(invAdmin.code!, 'solamenteletras1!'), contains('mayúscula'));
+    expect(accept(invAdmin.code!, 'Rosa#2026'), contains('nombre'));
+    expect(accept(invAdmin.code!, 'Nube#2026!', 'Nube#2027!'), contains('no coinciden'));
+    expect(accept(formatInviteCode(invAdmin.code!).toLowerCase(), 'Nube#2026!'), isNull);
     expect(store.isCaregiverAdmin, isTrue);
     expect(store.currentCaregiver!.email, 'rosa.diaz@gmail.com');
     store.logout();
     expect(store.checkInvitation('rosa.diaz@gmail.com', invAdmin.code!).error, isNotNull); // un solo uso
-    expect(store.login('rosa.diaz@gmail.com', 'rosa2026').result, LoginResult.ok);
+    expect(store.login('rosa.diaz@gmail.com', 'Nube#2026!').result, LoginResult.ok);
 
     // Administrador: invita cuidadores, no administradores ni médicos.
     expect(store.createInvitation('medico2@correo.com', UserRole.doctor).error, isNotNull);
@@ -726,7 +727,7 @@ void main() {
     expect(store.checkInvitation('pedro@gmail.com', resent.code!).error, contains('Demasiados intentos'));
 
     // Reenviarla la desbloquea; la cuenta toma el turno que puso el administrador.
-    store.login('rosa.diaz@gmail.com', 'rosa2026');
+    store.login('rosa.diaz@gmail.com', 'Nube#2026!');
     final third = store.resendInvitation(invCare.invitation!.id);
     store.logout();
     expect(
@@ -734,8 +735,8 @@ void main() {
         email: 'pedro@gmail.com',
         code: third.code!,
         name: 'Pedro Gómez',
-        password: 'pedro2026',
-        confirm: 'pedro2026',
+        password: 'Tigre#2026',
+        confirm: 'Tigre#2026',
       ),
       isNull,
     );
@@ -783,17 +784,101 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test('cada quien cambia su propia contraseña', () async {
+  test('regla de contraseña: 8+ caracteres, mayúscula, número, carácter especial y sin nombre', () {
+    expect(validatePassword('Zorro#2026', name: 'Marta Ruiz', email: 'marta@gmail.com'), isNull);
+    expect(validatePassword('Ab#1'), contains('8 caracteres'));
+    expect(validatePassword('zorro#2026'), contains('mayúscula'));
+    expect(validatePassword('Zorro#abcd'), contains('número'));
+    expect(validatePassword('Zorro2026x'), contains('carácter especial'));
+    expect(validatePassword('Zorro 2026'), contains('carácter especial')); // el espacio no cuenta
+    // Ni el nombre, ni el apellido (con o sin acentos y mayúsculas), ni el usuario del correo.
+    expect(validatePassword('Marta#2026', name: 'Marta Ruiz'), contains('nombre'));
+    expect(validatePassword('Mi#RUIZ2026', name: 'Marta Ruiz'), contains('nombre'));
+    expect(validatePassword('Gomez#2026', name: 'Pedro Gómez'), contains('nombre'));
+    expect(validatePassword('Sol#mrodriguez9', email: 'mrodriguez@gmail.com'), contains('correo'));
+    // Palabras muy cortas (de, la) no se consideran.
+    expect(validatePassword('Zorro#2026', name: 'Ana de la Cruz'), isNull);
+  });
+
+  test('cada quien cambia su propia contraseña con la regla nueva', () async {
     final store = await _freshStore();
     store.login('luis@correo.com', 'cuidado123');
-    expect(store.changePassword('equivocada1', 'luis2026', 'luis2026'), contains('actual'));
+    expect(store.changePassword('equivocada1', 'Sol#Nuevo26', 'Sol#Nuevo26'), contains('actual'));
     expect(store.changePassword('cuidado123', 'abc', 'abc'), contains('8 caracteres'));
-    expect(store.changePassword('cuidado123', 'luis2026', 'luis2027'), contains('no coinciden'));
-    expect(store.changePassword('cuidado123', 'cuidado123', 'cuidado123'), contains('distinta'));
-    expect(store.changePassword('cuidado123', 'luis2026', 'luis2026'), isNull);
+    expect(store.changePassword('cuidado123', 'sol#nuevo26', 'sol#nuevo26'), contains('mayúscula'));
+    expect(store.changePassword('cuidado123', 'Luis#Nuevo26', 'Luis#Nuevo26'), contains('nombre')); // Luis Morales
+    expect(store.changePassword('cuidado123', 'Sol#Nuevo26', 'Sol#Nuevo27'), contains('no coinciden'));
+    expect(store.changePassword('cuidado123', 'Sol#Nuevo26', 'Sol#Nuevo26'), isNull);
     store.logout();
     expect(store.login('luis@correo.com', 'cuidado123').result, LoginResult.invalid);
-    expect(store.login('luis@correo.com', 'luis2026').result, LoginResult.ok);
+    expect(store.login('luis@correo.com', 'Sol#Nuevo26').result, LoginResult.ok);
+    expect(store.changePassword('Sol#Nuevo26', 'Sol#Nuevo26', 'Sol#Nuevo26'), contains('distinta'));
+  });
+
+  test('más de 3 intentos fallidos bloquean la cuenta y generan un aviso para su dueño', () async {
+    final store = await _freshStore();
+    for (var i = 1; i <= 3; i++) {
+      expect(store.login('luis@correo.com', 'mal$i').result, LoginResult.invalid, reason: 'intento $i');
+    }
+    expect(store.data.securityAlerts, isEmpty); // 3 fallos todavía no bloquean
+    final fourth = store.login('luis@correo.com', 'mal4');
+    expect(fourth.result, LoginResult.locked);
+    expect(fourth.until!.isAfter(DateTime.now().add(const Duration(minutes: 14))), isTrue);
+    expect(store.data.securityAlerts, hasLength(1));
+    expect(store.data.securityAlerts.first.email, 'luis@correo.com');
+
+    // Bloqueada: ni con la contraseña correcta entra.
+    expect(store.login('luis@correo.com', 'cuidado123').result, LoginResult.locked);
+
+    // Pasado el bloqueo, el dueño entra y ve el aviso solo en su cuenta.
+    store.data.attempts['luis@correo.com']!.lockedUntil = DateTime.now().subtract(const Duration(seconds: 1));
+    expect(store.login('luis@correo.com', 'cuidado123').result, LoginResult.ok);
+    expect(store.pendingSecurityAlerts, hasLength(1));
+    store.logout();
+    store.login('ana@correo.com', 'cuidado123');
+    expect(store.pendingSecurityAlerts, isEmpty);
+    store.logout();
+
+    // "Fui yo": se ignora.
+    store.login('luis@correo.com', 'cuidado123');
+    store.dismissSecurityAlerts();
+    expect(store.pendingSecurityAlerts, isEmpty);
+
+    // Un correo que no existe no genera aviso para nadie.
+    store.logout();
+    for (var i = 0; i < 4; i++) {
+      store.login('nadie@correo.com', 'mal$i');
+    }
+    expect(store.data.securityAlerts, hasLength(1));
+  });
+
+  test('"No fui yo": cambiar la contraseña atiende el aviso', () async {
+    final store = await _freshStore();
+    for (var i = 0; i < 4; i++) {
+      store.login('luis@correo.com', 'mal$i');
+    }
+    store.data.attempts['luis@correo.com']!.lockedUntil = DateTime.now().subtract(const Duration(seconds: 1));
+    store.login('luis@correo.com', 'cuidado123');
+    expect(store.pendingSecurityAlerts, hasLength(1));
+    expect(store.changePassword('cuidado123', 'Sol#Nuevo26', 'Sol#Nuevo26'), isNull);
+    expect(store.pendingSecurityAlerts, isEmpty);
+  });
+
+  testWidgets('al volver a entrar, el dueño ve «¿Fuiste tú?» y puede ir a cambiar su contraseña', (tester) async {
+    late AppStore store;
+    await tester.runAsync(() async => store = await _freshStore());
+    for (var i = 0; i < 4; i++) {
+      store.login('luis@correo.com', 'mal$i');
+    }
+    store.data.attempts['luis@correo.com']!.lockedUntil = DateTime.now().subtract(const Duration(seconds: 1));
+    await _login(tester, store, account: 'Usar cuenta de cuidador');
+    expect(find.text('Intentos de acceso a tu cuenta'), findsOneWidget);
+    expect(find.textContaining('¿Fuiste tú?'), findsOneWidget);
+    await tester.tap(find.text('No fui yo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cambiar contraseña'), findsOneWidget);
+    expect(find.textContaining('Como no fuiste tú'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   test('datos de la versión anterior: el administrador pasa a cuidador administrador y se agrega un médico', () async {

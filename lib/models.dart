@@ -113,14 +113,41 @@ String roleDescription(UserRole r) => switch (r) {
   UserRole.caregiver => 'Registra las dosis, las notas de voz y el inventario.',
 };
 
-/// Regla de contraseñas: al menos 8 caracteres, con letras y números. Devuelve el error o null.
-String? validatePassword(String p) {
+/// Minúsculas y sin acentos, para comparar nombres con contraseñas.
+String _fold(String s) {
+  const from = 'áàäâãéèëêíìïîóòöôõúùüûñ';
+  const to = 'aaaaaeeeeiiiiooooouuuun';
+  final b = StringBuffer();
+  for (final ch in s.toLowerCase().split('')) {
+    final i = from.indexOf(ch);
+    b.write(i >= 0 ? to[i] : ch);
+  }
+  return b.toString();
+}
+
+/// Regla de contraseñas: al menos 8 caracteres, con una mayúscula, un número y un carácter especial,
+/// y sin el nombre, el apellido ni el usuario del correo. Devuelve el error o null.
+String? validatePassword(String p, {String name = '', String email = ''}) {
   if (p.length < 8) return 'La contraseña debe tener al menos 8 caracteres.';
-  if (!RegExp(r'[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]').hasMatch(p) || !RegExp(r'\d').hasMatch(p)) {
-    return 'La contraseña debe incluir letras y números.';
+  if (!RegExp(r'\p{Lu}', unicode: true).hasMatch(p)) return 'La contraseña debe incluir una letra mayúscula.';
+  if (!RegExp(r'\d').hasMatch(p)) return 'La contraseña debe incluir un número.';
+  if (!RegExp(r'[^\p{L}\p{N}\s]', unicode: true).hasMatch(p)) {
+    return 'La contraseña debe incluir un carácter especial (por ejemplo ! # \$ % &).';
+  }
+  // Ni el nombre, ni el apellido, ni el usuario del correo (palabras de 3 letras o más).
+  final folded = _fold(p);
+  final words = <String>{
+    for (final w in name.split(RegExp(r'\s+'))) _fold(w),
+    _fold(email.split('@').first),
+  }.where((w) => w.length >= 3);
+  for (final w in words) {
+    if (folded.contains(w)) return 'La contraseña no puede contener tu nombre, tu apellido ni tu correo.';
   }
   return null;
 }
+
+/// Texto de ayuda para los formularios de contraseña.
+const passwordHint = 'Mínimo 8 caracteres, con mayúscula, número y carácter especial. Sin tu nombre ni apellido.';
 
 bool isValidEmail(String e) => RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(e.trim());
 
@@ -841,6 +868,40 @@ class AppSettings {
   );
 }
 
+/// Aviso de seguridad: la cuenta se bloqueó por varios intentos fallidos de acceso.
+/// El dueño lo ve al volver a entrar y decide si fue él o si debe cambiar su contraseña.
+class SecurityAlert {
+  SecurityAlert({
+    required this.id,
+    required this.email,
+    required this.at,
+    required this.attempts,
+    this.resolved = false,
+  });
+
+  final String id;
+  final String email;
+  final DateTime at;
+  final int attempts;
+  bool resolved;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'email': email,
+    'at': at.toIso8601String(),
+    'attempts': attempts,
+    'resolved': resolved,
+  };
+
+  factory SecurityAlert.fromJson(Map<String, dynamic> j) => SecurityAlert(
+    id: j['id'],
+    email: j['email'],
+    at: DateTime.parse(j['at']),
+    attempts: j['attempts'] ?? 0,
+    resolved: j['resolved'] ?? false,
+  );
+}
+
 class LoginAttempt {
   LoginAttempt({this.failed = 0, this.lockedUntil});
   int failed;
@@ -865,6 +926,7 @@ class AppData {
     List<Prescription>? prescriptions,
     List<ClinicalNote>? clinicalNotes,
     List<Invitation>? invitations,
+    List<SecurityAlert>? securityAlerts,
     AppSettings? settings,
     Map<String, LoginAttempt>? attempts,
     this.sessionCaregiverId,
@@ -872,6 +934,7 @@ class AppData {
        prescriptions = prescriptions ?? [],
        clinicalNotes = clinicalNotes ?? [],
        invitations = invitations ?? [],
+       securityAlerts = securityAlerts ?? [],
        settings = settings ?? AppSettings(),
        attempts = attempts ?? {};
 
@@ -885,6 +948,7 @@ class AppData {
   List<Prescription> prescriptions; // la más reciente primero
   List<ClinicalNote> clinicalNotes; // la más reciente primero
   List<Invitation> invitations;
+  List<SecurityAlert> securityAlerts;
   AppSettings settings;
   Map<String, LoginAttempt> attempts;
   String? sessionCaregiverId;
@@ -900,6 +964,7 @@ class AppData {
     'prescriptions': prescriptions.map((p) => p.toJson()).toList(),
     'clinicalNotes': clinicalNotes.map((n) => n.toJson()).toList(),
     'invitations': invitations.map((i) => i.toJson()).toList(),
+    'securityAlerts': securityAlerts.map((a) => a.toJson()).toList(),
     'settings': settings.toJson(),
     'attempts': attempts.map((k, v) => MapEntry(k, v.toJson())),
     'sessionCaregiverId': sessionCaregiverId,
@@ -921,6 +986,9 @@ class AppData {
         .toList(),
     invitations: (j['invitations'] as List? ?? [])
         .map((e) => Invitation.fromJson(Map<String, dynamic>.from(e)))
+        .toList(),
+    securityAlerts: (j['securityAlerts'] as List? ?? [])
+        .map((e) => SecurityAlert.fromJson(Map<String, dynamic>.from(e)))
         .toList(),
     settings: AppSettings.fromJson(Map<String, dynamic>.from(j['settings'] ?? {})),
     attempts: (j['attempts'] as Map? ?? {}).map(

@@ -177,9 +177,11 @@ class AppStore extends ChangeNotifier {
     }
 
     attempt.failed += 1;
-    if (attempt.failed >= 5) {
-      final until = DateTime.now().add(const Duration(minutes: 15));
+    if (attempt.failed > maxFailedLogins) {
+      // Más de 3 intentos fallidos: se bloquea y se avisa al dueño de la cuenta.
+      final until = DateTime.now().add(lockDuration);
       data.attempts[key] = LoginAttempt(failed: 0, lockedUntil: until);
+      if (match.isNotEmpty) _raiseSecurityAlert(key, attempt.failed);
       commit();
       return LoginOutcome(LoginResult.locked, until);
     }
@@ -188,16 +190,51 @@ class AppStore extends ChangeNotifier {
     return LoginOutcome(LoginResult.invalid);
   }
 
+  /// Intentos fallidos permitidos; el siguiente bloquea la cuenta.
+  static const maxFailedLogins = 3;
+  static const lockDuration = Duration(minutes: 15);
+
+  /// Registra el aviso de seguridad y notifica en este teléfono. El dueño lo verá al volver a entrar.
+  /// (Sin servidor, la notificación solo puede llegar al dispositivo donde ocurrieron los intentos.)
+  void _raiseSecurityAlert(String email, int attempts) {
+    data.securityAlerts.add(SecurityAlert(id: newId(), email: email, at: DateTime.now(), attempts: attempts));
+    Notifications.showNow(
+      'Alguien intentó entrar a tu cuenta',
+      'Hubo $attempts intentos fallidos con $email y la cuenta se bloqueó ${lockDuration.inMinutes} minutos. '
+          'Abre la app para revisar si fuiste tú.',
+    );
+  }
+
+  /// Avisos sin resolver de la cuenta en sesión.
+  List<SecurityAlert> get pendingSecurityAlerts {
+    final me = currentCaregiver;
+    if (me == null) return const [];
+    final mail = me.email.toLowerCase();
+    return data.securityAlerts.where((a) => !a.resolved && a.email == mail).toList()
+      ..sort((a, b) => b.at.compareTo(a.at));
+  }
+
+  /// "Fui yo": el aviso se ignora.
+  void dismissSecurityAlerts() {
+    for (final a in pendingSecurityAlerts) {
+      a.resolved = true;
+    }
+    commit();
+  }
+
   /// Cada persona cambia su propia contraseña; hace falta la actual.
   String? changePassword(String current, String next, String confirm) {
     final me = currentCaregiver;
     if (me == null) return 'Inicia sesión primero.';
     if (!_sameHash(me.passwordHash, hashPassword(current, me.email))) return 'La contraseña actual no es correcta.';
-    final weak = validatePassword(next);
+    final weak = validatePassword(next, name: me.name, email: me.email);
     if (weak != null) return weak;
     if (next != confirm) return 'Las contraseñas no coinciden.';
     if (next == current) return 'La nueva contraseña debe ser distinta de la actual.';
     me.passwordHash = hashPassword(next, me.email);
+    for (final a in pendingSecurityAlerts) {
+      a.resolved = true; // ya cambió la contraseña: el aviso queda atendido
+    }
     commit();
     return null;
   }
@@ -971,7 +1008,7 @@ class AppStore extends ChangeNotifier {
     if (check.error != null) return check.error;
     final inv = check.invitation!;
     if (name.trim().isEmpty) return 'Escribe tu nombre completo.';
-    final weak = validatePassword(password);
+    final weak = validatePassword(password, name: name, email: inv.email);
     if (weak != null) return weak;
     if (password != confirm) return 'Las contraseñas no coinciden.';
     if (inv.role == UserRole.doctor && license.trim().isEmpty) return 'Escribe tu cédula profesional.';

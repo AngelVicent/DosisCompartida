@@ -452,10 +452,7 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
               decoration: const InputDecoration(labelText: 'Crea tu contraseña'),
             ),
             const SizedBox(height: 4),
-            Text(
-              'Al menos 8 caracteres, con letras y números.',
-              style: TextStyle(fontSize: 13, color: AppTheme.textSoft),
-            ),
+            Text(passwordHint, style: TextStyle(fontSize: 13, color: AppTheme.textSoft)),
             const SizedBox(height: 12),
             TextField(
               controller: _confirm,
@@ -476,7 +473,10 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
 // ---------- Cambiar mi contraseña (Ajustes) ----------
 
 class ChangePasswordScreen extends StatefulWidget {
-  const ChangePasswordScreen({super.key});
+  const ChangePasswordScreen({super.key, this.fromAlert = false});
+
+  /// Se abre desde el aviso «No fui yo»: se explica por qué conviene cambiarla ahora.
+  final bool fromAlert;
 
   @override
   State<ChangePasswordScreen> createState() => _ChangePasswordScreenState();
@@ -514,6 +514,16 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
+          if (widget.fromAlert) ...[
+            const CardBox(
+              kind: CardKind.warning,
+              child: Text(
+                'Como no fuiste tú, crea ahora una contraseña nueva y distinta a la anterior. '
+                'Si no recuerdas la actual, pide al médico o al administrador que te invite de nuevo.',
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
           TextField(
             controller: _current,
             obscureText: true,
@@ -527,10 +537,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
             decoration: const InputDecoration(labelText: 'Nueva contraseña'),
           ),
           const SizedBox(height: 4),
-          Text(
-            'Al menos 8 caracteres, con letras y números.',
-            style: TextStyle(fontSize: 13, color: AppTheme.textSoft),
-          ),
+          Text(passwordHint, style: TextStyle(fontSize: 13, color: AppTheme.textSoft)),
           const SizedBox(height: 12),
           TextField(
             controller: _confirm,
@@ -549,5 +556,71 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
         ],
       ),
     );
+  }
+}
+
+// ---------- Aviso de seguridad: ¿fuiste tú? ----------
+
+/// Envuelve la pantalla principal. Si la cuenta en sesión se bloqueó por varios intentos fallidos
+/// mientras su dueño no estaba, al entrar le pregunta si fue él: «Fui yo» lo ignora y «No fui yo»
+/// lo lleva a crear una contraseña nueva. Para cambiarla se pide la contraseña actual, así que
+/// solo puede hacerlo quien ya entró a la cuenta.
+class SecurityAlertGate extends StatefulWidget {
+  const SecurityAlertGate({super.key, required this.child});
+  final Widget child;
+
+  @override
+  State<SecurityAlertGate> createState() => _SecurityAlertGateState();
+}
+
+class _SecurityAlertGateState extends State<SecurityAlertGate> {
+  final _shown = <String>{};
+
+  Future<void> _ask(List<SecurityAlert> alerts) async {
+    final store = context.read<AppStore>();
+    final last = alerts.first;
+    final total = alerts.fold<int>(0, (n, a) => n + a.attempts);
+    final itWasMe = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (d) => AlertDialog(
+        icon: const Icon(Icons.shield_outlined, color: AppTheme.alert, size: 36),
+        title: const Text('Intentos de acceso a tu cuenta'),
+        content: Text(
+          alerts.length == 1
+              ? 'El ${fmtDateTime(last.at)} hubo $total intentos fallidos de entrar con tu correo y la cuenta se '
+                    'bloqueó ${AppStore.lockDuration.inMinutes} minutos.\n\n¿Fuiste tú?'
+              : 'Hubo ${alerts.length} bloqueos de tu cuenta por intentos fallidos (el último el '
+                    '${fmtDateTime(last.at)}).\n\n¿Fuiste tú?',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Fui yo')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppTheme.alert),
+            onPressed: () => Navigator.pop(d, false),
+            child: const Text('No fui yo'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (itWasMe == true) {
+      store.dismissSecurityAlerts();
+    } else if (itWasMe == false) {
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => const ChangePasswordScreen(fromAlert: true)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final alerts = context.watch<AppStore>().pendingSecurityAlerts;
+    final fresh = alerts.where((a) => !_shown.contains(a.id)).toList();
+    if (fresh.isNotEmpty) {
+      _shown.addAll(fresh.map((a) => a.id));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _ask(alerts);
+      });
+    }
+    return widget.child;
   }
 }
