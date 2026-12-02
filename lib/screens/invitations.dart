@@ -224,7 +224,7 @@ class InvitationReadyScreen extends StatelessWidget {
           AppButton(
             'Compartir enlace',
             onPressed: () => SharePlus.instance.share(
-              ShareParams(text: store.invitationMessage(inv, code), subject: 'Invitación a Dosis Compartida'),
+              ShareParams(text: link, subject: 'Invitación a Dosis Compartida'),
             ),
           ),
           const SizedBox(height: 8),
@@ -657,10 +657,7 @@ class SignupLinkReadyScreen extends StatelessWidget {
           AppButton(
             'Compartir enlace',
             onPressed: () => SharePlus.instance.share(
-              ShareParams(
-                text: store.signupMessage(link),
-                subject: 'Registro en Dosis Compartida',
-              ),
+              ShareParams(text: uri, subject: 'Registro en Dosis Compartida'),
             ),
           ),
           const SizedBox(height: 8),
