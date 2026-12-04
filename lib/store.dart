@@ -18,9 +18,12 @@ String newId() => _uuid.v4();
 enum LoginResult { ok, invalid, locked }
 
 class LoginOutcome {
-  LoginOutcome(this.result, [this.until]);
+  LoginOutcome(this.result, [this.until, this.attemptsLeft]);
   final LoginResult result;
   final DateTime? until;
+
+  /// Intentos que quedan antes del bloqueo (solo cuando ya se avisó al dueño).
+  final int? attemptsLeft;
 }
 
 /// Escalas de texto disponibles en Ajustes (índice 0 a 6).
@@ -178,16 +181,23 @@ class AppStore extends ChangeNotifier {
 
     attempt.failed += 1;
     if (attempt.failed > maxFailedLogins) {
-      // Más de 3 intentos fallidos: se bloquea y se avisa al dueño de la cuenta.
+      // Más de 3 intentos fallidos: se bloquea la cuenta.
       final until = DateTime.now().add(lockDuration);
       data.attempts[key] = LoginAttempt(failed: 0, lockedUntil: until);
-      if (match.isNotEmpty) _raiseSecurityAlert(key, attempt.failed);
       commit();
       return LoginOutcome(LoginResult.locked, until);
     }
+    // Al tercer fallo se avisa al dueño, pero todavía se puede intentar una vez más.
+    if (attempt.failed == maxFailedLogins && match.isNotEmpty) {
+      _raiseSecurityAlert(key, attempt.failed);
+    }
     data.attempts[key] = attempt;
     commit();
-    return LoginOutcome(LoginResult.invalid);
+    return LoginOutcome(
+      LoginResult.invalid,
+      null,
+      attempt.failed == maxFailedLogins ? maxFailedLogins + 1 - attempt.failed : null,
+    );
   }
 
   /// Intentos fallidos permitidos; el siguiente bloquea la cuenta.
@@ -200,8 +210,8 @@ class AppStore extends ChangeNotifier {
     data.securityAlerts.add(SecurityAlert(id: newId(), email: email, at: DateTime.now(), attempts: attempts));
     Notifications.showNow(
       'Alguien intentó entrar a tu cuenta',
-      'Hubo $attempts intentos fallidos con $email y la cuenta se bloqueó ${lockDuration.inMinutes} minutos. '
-          'Abre la app para revisar si fuiste tú.',
+      'Hubo $attempts intentos fallidos con $email. Un intento más y la cuenta se bloquea '
+          '${lockDuration.inMinutes} minutos. Abre la app para revisar si fuiste tú.',
     );
   }
 

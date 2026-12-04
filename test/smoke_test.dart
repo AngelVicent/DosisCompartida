@@ -817,10 +817,17 @@ void main() {
 
   test('más de 3 intentos fallidos bloquean la cuenta y generan un aviso para su dueño', () async {
     final store = await _freshStore();
-    for (var i = 1; i <= 3; i++) {
-      expect(store.login('luis@correo.com', 'mal$i').result, LoginResult.invalid, reason: 'intento $i');
+    for (var i = 1; i <= 2; i++) {
+      final o = store.login('luis@correo.com', 'mal$i');
+      expect(o.result, LoginResult.invalid, reason: 'intento $i');
+      expect(o.attemptsLeft, isNull);
     }
-    expect(store.data.securityAlerts, isEmpty); // 3 fallos todavía no bloquean
+    expect(store.data.securityAlerts, isEmpty);
+    // Al tercer fallo se avisa, pero aún se puede intentar una vez más.
+    final third = store.login('luis@correo.com', 'mal3');
+    expect(third.result, LoginResult.invalid);
+    expect(third.attemptsLeft, 1);
+    expect(store.data.securityAlerts, hasLength(1));
     final fourth = store.login('luis@correo.com', 'mal4');
     expect(fourth.result, LoginResult.locked);
     expect(fourth.until!.isAfter(DateTime.now().add(const Duration(minutes: 14))), isTrue);
@@ -844,12 +851,24 @@ void main() {
     store.dismissSecurityAlerts();
     expect(store.pendingSecurityAlerts, isEmpty);
 
+    // Acertar en el último intento (tras el aviso) deja entrar y muestra el aviso.
+    store.logout();
+    store.data.attempts.clear();
+    store.data.securityAlerts.clear();
+    for (var i = 0; i < 3; i++) {
+      store.login('luis@correo.com', 'mal$i');
+    }
+    expect(store.login('luis@correo.com', 'cuidado123').result, LoginResult.ok);
+    expect(store.pendingSecurityAlerts, hasLength(1));
+    store.logout();
+
     // Un correo que no existe no genera aviso para nadie.
+    store.data.securityAlerts.clear();
     store.logout();
     for (var i = 0; i < 4; i++) {
       store.login('nadie@correo.com', 'mal$i');
     }
-    expect(store.data.securityAlerts, hasLength(1));
+    expect(store.data.securityAlerts, isEmpty);
   });
 
   test('"No fui yo": cambiar la contraseña atiende el aviso', () async {

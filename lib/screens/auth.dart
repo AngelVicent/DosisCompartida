@@ -18,6 +18,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _email = TextEditingController();
   final _password = TextEditingController();
   String? _error;
+  bool _lastChance = false;
 
   @override
   void dispose() {
@@ -30,6 +31,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final outcome = context.read<AppStore>().login(_email.text, _password.text);
     if (!mounted) return;
     setState(() {
+      _lastChance = outcome.attemptsLeft != null;
       switch (outcome.result) {
         case LoginResult.ok:
           _error = null;
@@ -113,6 +115,32 @@ class _LoginScreenState extends State<LoginScreen> {
                 style: const TextStyle(
                   color: AppTheme.alert,
                   fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+            if (_lastChance) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppTheme.alert.withValues(alpha: 0.1),
+                  border: Border.all(color: AppTheme.alert),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.warning_amber_rounded, color: AppTheme.alert),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Te queda 1 intento antes de bloquear la cuenta.',
+                        style: TextStyle(
+                          color: AppTheme.alert,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
